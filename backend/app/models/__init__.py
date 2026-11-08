@@ -32,6 +32,7 @@ from app.models.scan import (
     ScanCreate,
     ScanStatus,
 )
+from app.models.stats import StatsResponse
 
 __all__ = [
     "Confidence",
@@ -53,5 +54,6 @@ __all__ = [
     "Scan",
     "ScanCreate",
     "ScanStatus",
+    "StatsResponse",
     "SupportedLanguage",
 ]
