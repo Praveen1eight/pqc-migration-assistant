@@ -76,3 +76,5 @@ Phase 1, not started. Fresh project, nothing built yet.
 - API calls go through one api client file. No fetch calls scattered in components.
 - Empty states are real: no fake numbers or sample findings.
 - Font: Inter (or system font). Mono font only for code and evidence.
+
+Never open, read, print or commit .env or any file containing secrets. Use .env.example for templates only.

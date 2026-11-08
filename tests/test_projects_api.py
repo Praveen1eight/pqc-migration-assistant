@@ -169,3 +169,54 @@ async def test_stats_with_data_counts(client: TestClient, db_session):
         "findings": 3,
         "quantum_vulnerable": 2,
     }
+
+
+@pytest.mark.asyncio
+async def test_delete_project_cascade_deletes_scans_and_findings(client: TestClient, db_session):
+    """Deleting a project must cascade and delete all associated scans and findings."""
+    async with db_session as session:
+        proj = ProjectTable(name="Project with Scan", description="Cascade test")
+        session.add(proj)
+        await session.commit()
+        await session.refresh(proj)
+        proj_id = proj.id
+
+        scan = ScanTable(
+            project_id=proj_id,
+            source_path="/sandbox/repo",
+            scanner_version="0.1.0",
+            languages=["python"],
+        )
+        session.add(scan)
+        await session.commit()
+        await session.refresh(scan)
+        scan_id = scan.id
+
+        finding = FindingTable(
+            scan_id=scan_id,
+            file_path="crypto.py",
+            line_number=1,
+            language=SupportedLanguage.PYTHON.value,
+            algorithm="RSA",
+            api_or_library="hazmat",
+            operation=Operation.KEYGEN.value,
+            risk_class=RiskClass.QUANTUM_VULNERABLE.value,
+            explanation="Quantum vulnerable",
+            evidence="generate()",
+            remediation="ML-DSA",
+            confidence="confirmed",
+        )
+        session.add(finding)
+        await session.commit()
+        await session.refresh(finding)
+        finding_id = finding.id
+
+    # Delete project via API
+    response = client.delete(f"/api/v1/projects/{proj_id}")
+    assert response.status_code == 204
+
+    # Confirm project, scan, and finding are all gone from the database
+    async with db_session as session:
+        assert (await session.get(ProjectTable, proj_id)) is None
+        assert (await session.get(ScanTable, scan_id)) is None
+        assert (await session.get(FindingTable, finding_id)) is None
