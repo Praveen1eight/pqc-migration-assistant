@@ -29,7 +29,10 @@ dev = [
 ]
 ai = [
     # Phase 4 — not installed by default
-    # ollama, langgraph, chromadb, sentence-transformers
+    "ollama>=0.4.0",
+    "langgraph>=0.2.0",
+    "chromadb>=0.5.0",
+    "sentence-transformers>=3.0.0",
 ]
 
 [tool.hatch.build.targets.wheel]
