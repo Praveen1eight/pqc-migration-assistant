@@ -46,3 +46,4 @@ dashboard-screenshot.png
 
 # Alembic (keep versions/, ignore auto-generated pycache)
 backend/app/migrations/versions/__pycache__/
+docs/design-reference.*

@@ -78,8 +78,8 @@ Phase 1, not started. Fresh project, nothing built yet.
 - Font: Inter (or system font). Mono font only for code and evidence.
 
 Never open, read, print or commit .env or any file containing secrets. Use .env.example for templates only.
-
-- Style: dark-first analytics dashboard. Near-black background, slightly lighter cards, thin dark borders, rounded corners (0.75rem), crimson primary accent. Stat cards are filled with a solid accent color and a soft corner circle; charts use crimson with gradient area fills; donut charts for distributions; sidebar with grouped section labels (Overview, Analysis, Migration, System) and a crimson active item. Colors come only from theme tokens.
-- Color meaning: crimson = quantum-vulnerable, orange = classically weak, cyan = informational, green = completed/approved only. Never use "safe" or "secure" wording.
-- Do not copy code or assets from any third-party template. Recreate the look with our own components.
-- Charts show real API data only. When there's no data, show an empty state, never sample data.
+- Style: match docs/design-reference.png (dark teal/cyan neon dashboard). Near-black background, cards with a subtle top spotlight gradient, teal gradient sidebar with a glass active item, bright cyan accent, 20px card radius, thin 1.5px outline icons (Lucide), geometric sans font (Outfit).
+- All colors from theme tokens in globals.css. No hardcoded hex values in components.
+- Charts show real API data only. Empty state when there's none. No sample data.
+- Risk colors: red = quantum-vulnerable, amber = classically weak. Never use "safe" or "secure" wording or green-for-safe.
+- Do not use any name, logo or text from the reference image.
