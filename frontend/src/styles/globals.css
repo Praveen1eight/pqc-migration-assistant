@@ -160,10 +160,22 @@
     background: linear-gradient(180deg, #062526 0%, #041B1C 100%);
   }
 
-  /* Glass active item */
+  /* Glass active item with glowing cyan underline */
   .glass-active {
     background: rgba(0, 240, 255, 0.12);
     border: 1px solid rgba(0, 240, 255, 0.4);
     box-shadow: 0 0 15px -3px rgba(0, 240, 255, 0.25);
+    position: relative;
+  }
+  .glass-active::after {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    left: 12px;
+    right: 12px;
+    height: 2px;
+    background: hsl(var(--primary));
+    border-radius: 9999px;
+    box-shadow: 0 0 8px hsl(var(--primary));
   }
 }
