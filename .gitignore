@@ -37,5 +37,12 @@ Thumbs.db
 # Docker
 *.log
 
+# SQLite
+*.db
+*.sqlite3
+
+# Screenshots
+dashboard-screenshot.png
+
 # Alembic (keep versions/, ignore auto-generated pycache)
 backend/app/migrations/versions/__pycache__/

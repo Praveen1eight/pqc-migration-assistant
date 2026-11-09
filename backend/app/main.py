@@ -12,9 +12,7 @@ from app.api.v1.router import router as v1_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ANN001
     """Startup / shutdown events."""
-    # Future: initialise DB connection pool here.
     yield
-    # Future: close connection pool here.
 
 
 def create_app() -> FastAPI:

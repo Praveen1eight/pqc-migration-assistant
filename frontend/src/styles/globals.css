@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 10% 4%;
+    --foreground: 0 0% 98%;
+
+    --card: 240 10% 7%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 240 10% 7%;
+    --popover-foreground: 0 0% 98%;
+
+    --primary: 348 83% 47%;
+    --primary-foreground: 0 0% 98%;
+
+    --secondary: 240 6% 12%;
+    --secondary-foreground: 0 0% 98%;
+
+    --muted: 240 6% 12%;
+    --muted-foreground: 240 5% 65%;
+
+    --accent: 348 83% 47%;
+    --accent-foreground: 0 0% 98%;
+
+    --destructive: 348 83% 47%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 240 6% 15%;
+    --input: 240 6% 15%;
+    --ring: 348 83% 47%;
+
+    --radius: 0.75rem;
+
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Semantic risk / status tokens per Agents.md */
+    --quantum-vulnerable: 348 83% 47%;
+    --quantum-vulnerable-foreground: 0 0% 98%;
+
+    --classical-weak: 28 90% 52%;
+    --classical-weak-foreground: 0 0% 98%;
+
+    --informational: 189 94% 43%;
+    --informational-foreground: 0 0% 98%;
+
+    --completed: 142 71% 45%;
+    --completed-foreground: 0 0% 98%;
+  }
+
+  .light {
+    --background: 0 0% 100%;
+    --foreground: 240 10% 4%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 4%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 4%;
+
+    --primary: 348 83% 47%;
+    --primary-foreground: 0 0% 98%;
+
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 10% 4%;
+
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 46%;
+
+    --accent: 348 83% 47%;
+    --accent-foreground: 0 0% 98%;
+
+    --destructive: 348 83% 47%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 240 6% 90%;
+    --input: 240 6% 90%;
+    --ring: 348 83% 47%;
+
+    --radius: 0.75rem;
+
+    --quantum-vulnerable: 348 83% 47%;
+    --quantum-vulnerable-foreground: 0 0% 98%;
+
+    --classical-weak: 28 90% 52%;
+    --classical-weak-foreground: 0 0% 98%;
+
+    --informational: 189 94% 43%;
+    --informational-foreground: 0 0% 98%;
+
+    --completed: 142 71% 45%;
+    --completed-foreground: 0 0% 98%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  code, pre {
+    font-family: var(--font-mono);
+  }
+}

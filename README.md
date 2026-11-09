@@ -68,7 +68,7 @@ Interactive API docs are available at `http://localhost:8000/api/docs`.
 
 ## Known Limitations
 
-- **Docker & PostgreSQL (Unverified)**: Docker Desktop is not installed on the development host. The `docker-compose.yml` service and live PostgreSQL connectivity via `asyncpg` are provided as configuration templates and remain **unverified** against a live containerized instance. All automated validation is executed against in-memory SQLite (`aiosqlite`).
+- **Docker & PostgreSQL (Unverified)**: Docker Desktop is not installed on the development host. The `docker-compose.yml` service and live PostgreSQL connectivity via `asyncpg` are provided as configuration templates and remain **unverified** against a live containerized instance. The PostgreSQL container port is bound to localhost-only (`127.0.0.1:5432`), and `POSTGRES_PASSWORD` must be set in `.env`. All automated validation is executed against in-memory SQLite (`aiosqlite`).
 - **Scanning Engine**: Repository code scanning adapters (AST / Tree-sitter) are scheduled for Phase 2.
 - **AI Integrations**: Phase 4 AI modules (`ollama`, `langgraph`, `chromadb`, `sentence-transformers`) are optional dependencies and not installed by default.
 - **Authentication**: User authentication and repository access controls are omitted in Phase 1.
