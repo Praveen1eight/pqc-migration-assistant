@@ -1,0 +1,2 @@
+# Nested requirements within the scanned project
+ecdsa>=0.18.0

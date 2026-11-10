@@ -65,7 +65,7 @@ Overview Dashboard, Projects, Repository Scanner, Crypto Inventory, Risk Assessm
 1 Foundation → 2 Repo Intelligence → 3 PQC Intelligence → 4 AI Integration → 5 Migration Workflow → 6 Testing, Reports, Docs
 
 ## Current status
-Phase 1, not started. Fresh project, nothing built yet.
+Phase 2: Python scanner, step 0
 
 ## Frontend design rules
 - Stack: Vite + React + TypeScript + Tailwind + shadcn/ui. Follow the official shadcn setup docs.

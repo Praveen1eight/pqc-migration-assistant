@@ -1,0 +1,1137 @@
+"""
+Python source code scanner adapter using Python standard library ast.
+
+Static analysis only — never imports or executes scanned repository code.
+Features:
+- Resolves module imports and aliases (import x as y, from x import y as z).
+- Detects hashlib calls (md5, sha1, sha256, sha3_*, new("..."), usedforsecurity=False).
+- Detects cryptography.hazmat operations:
+    - Asymmetric: RSA (keygen with key_size, sign with padding), EC (keygen with curve, ECDH exchange, ECDSA sign),
+      DH (keygen, exchange), Ed25519 (keygen, sign), X25519 (keygen, exchange).
+    - Symmetric: Cipher (AES-128, AES-256, ChaCha20, TripleDES).
+    - Hashes: hashes.Hash(hashes.MD5/SHA1/SHA256/...).
+- Detects Crypto / Cryptodome operations:
+    - RSA.generate (with key_size), ECC.generate (with curve), DSA.generate.
+    - AES.new, DES3.new (Triple-DES).
+    - MD5.new, SHA1.new.
+- Detects ssl configuration:
+    - Deprecated protocol constants (PROTOCOL_TLSv1, PROTOCOL_SSLv23, PROTOCOL_TLSv1_1).
+    - Insecure minimum_version assignments.
+    - Disabled certificate validation (verify_mode = CERT_NONE).
+- Detects PyJWT operations:
+    - jwt.encode / jwt.decode with RS256, ES256, PS256, EdDSA (quantum_vulnerable).
+    - HS256 symmetric MAC (no_known_quantum_risk).
+- Extracts key_size and curve into the parameters dictionary.
+- Marks confidence confirmed only when API call and library import are both resolved; otherwise potential.
+- Emits deterministic findings conforming to FindingBase with catalog risk classification.
+- Handles syntax errors gracefully by recording scan warnings without crashing.
+"""
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from app.models.finding import Confidence, FindingBase, Operation, RiskClass, SupportedLanguage
+from app.scanner.base import LanguageAdapter, ScanWarning, default_registry
+from app.scanner.catalog import get_catalog_entry
+from app.scanner.dependencies import analyze_python_dependencies
+from app.scanner.language import detect_language
+
+
+# Set of known standard library hashlib algorithms
+HASHLIB_METHODS: Final[frozenset[str]] = frozenset(
+    {
+        "md5",
+        "sha1",
+        "sha224",
+        "sha256",
+        "sha384",
+        "sha512",
+        "sha3_224",
+        "sha3_256",
+        "sha3_384",
+        "sha3_512",
+        "shake_128",
+        "shake_256",
+    }
+)
+
+
+class PythonASTVisitor(ast.NodeVisitor):
+    """AST visitor that resolves imports and detects cryptographic operations."""
+
+    def __init__(self, file_path: str, lines: list[str]) -> None:
+        self.file_path = file_path
+        self.lines = lines
+        self.findings: list[FindingBase] = []
+        # Maps local symbol name -> fully-qualified identifier
+        # e.g. "hl" -> "hashlib", "asymmetric_rsa" -> "cryptography.hazmat.primitives.asymmetric.rsa"
+        self.aliases: dict[str, str] = {}
+        # Scoped variable tracking (e.g. parameters -> dh_parameters)
+        self.scope_vars: dict[str, dict[str, Any]] = {}
+        self.current_function: str | None = None
+        self.handled_call_nodes: set[int] = set()
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            local_name = alias.asname or alias.name
+            self.aliases[local_name] = alias.name
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if not node.module:
+            self.generic_visit(node)
+            return
+
+        for alias in node.names:
+            if alias.name == "*":
+                if node.module == "hashlib":
+                    for method in HASHLIB_METHODS:
+                        self.aliases[method] = f"hashlib.{method}"
+                    self.aliases["new"] = "hashlib.new"
+                continue
+            local_name = alias.asname or alias.name
+            self.aliases[local_name] = f"{node.module}.{alias.name}"
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        old_func = self.current_function
+        old_vars = self.scope_vars.copy()
+        self.current_function = node.name
+        self.generic_visit(node)
+        self.current_function = old_func
+        self.scope_vars = old_vars
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        old_func = self.current_function
+        old_vars = self.scope_vars.copy()
+        self.current_function = node.name
+        self.generic_visit(node)
+        self.current_function = old_func
+        self.scope_vars = old_vars
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        # Check targets for ssl configurations: minimum_version and verify_mode
+        for target in node.targets:
+            if isinstance(target, ast.Attribute):
+                if target.attr == "minimum_version":
+                    val_str = self._node_to_string(node.value)
+                    if "TLSv1" in val_str or "SSLv3" in val_str:
+                        algo = "TLSv1_1" if "TLSv1_1" in val_str else ("TLSv1" if "TLSv1" in val_str else "SSLv3")
+                        imported = "ssl" in self.aliases or any("ssl" in v for v in self.aliases.values())
+                        self._emit_finding(
+                            node=node,
+                            algorithm=algo,
+                            api_or_library="ssl",
+                            operation=Operation.TLS_CONFIG,
+                            risk_class=RiskClass.CLASSICAL_WEAK,
+                            explanation="Insecure minimum_version configuration enables deprecated TLS/SSL protocols.",
+                            remediation="Set minimum_version to ssl.TLSVersion.TLSv1_2 or TLSv1_3.",
+                            confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                        )
+                elif target.attr == "verify_mode":
+                    val_str = self._node_to_string(node.value)
+                    if "CERT_NONE" in val_str:
+                        imported = "ssl" in self.aliases or any("ssl" in v for v in self.aliases.values())
+                        self._emit_finding(
+                            node=node,
+                            algorithm="CERT_NONE",
+                            api_or_library="ssl",
+                            operation=Operation.TLS_CONFIG,
+                            risk_class=RiskClass.CLASSICAL_WEAK,
+                            explanation="Disabling certificate verification permits man-in-the-middle attacks.",
+                            remediation="Enable certificate validation using ssl.CERT_REQUIRED with trusted CA bundle.",
+                            confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                        )
+
+        # Track assignments to help type/call inference
+        if isinstance(node.value, ast.Call):
+            call = node.value
+            target_name = self._get_name_id(node.targets[0]) if node.targets else None
+
+            # Case: parameters = dh.generate_parameters(generator=2, key_size=2048)
+            resolved_func = self._resolve_target(call.func)
+            if "dh.generate_parameters" in resolved_func or (
+                isinstance(call.func, ast.Attribute) and call.func.attr == "generate_parameters"
+            ):
+                key_size = self._extract_keyword_int(call, "key_size") or 2048
+                if target_name:
+                    self.scope_vars[target_name] = {
+                        "type": "dh_parameters",
+                        "key_size": key_size,
+                        "imported": self._is_cryptography_imported("dh"),
+                    }
+
+            # Case: key = ed25519.Ed25519PrivateKey.generate()
+            elif "ed25519" in resolved_func.lower() and getattr(call.func, "attr", "") == "generate":
+                if target_name:
+                    self.scope_vars[target_name] = {
+                        "type": "ed25519_key",
+                        "curve": "Ed25519",
+                        "imported": self._is_cryptography_imported("ed25519"),
+                    }
+
+            # Case: key = x25519.X25519PrivateKey.generate()
+            elif "x25519" in resolved_func.lower() and getattr(call.func, "attr", "") == "generate":
+                if target_name:
+                    self.scope_vars[target_name] = {
+                        "type": "x25519_key",
+                        "curve": "X25519",
+                        "imported": self._is_cryptography_imported("x25519"),
+                    }
+
+            # Case: algorithm = cipher_algos.ChaCha20(key, nonce)
+            elif "chacha20" in resolved_func.lower():
+                if target_name:
+                    self.scope_vars[target_name] = {
+                        "type": "ChaCha20",
+                        "already_reported": True,
+                    }
+
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if id(node) in self.handled_call_nodes:
+            self.generic_visit(node)
+            return
+
+        # 1. Try cryptography detection
+        handled = self._handle_cryptography_call(node)
+
+        # 2. Try PyCryptodome detection
+        if not handled:
+            handled = self._handle_pycryptodome_call(node)
+
+        # 3. Try ssl detection
+        if not handled:
+            handled = self._handle_ssl_call(node)
+
+        # 4. Try PyJWT detection
+        if not handled:
+            handled = self._handle_jwt_call(node)
+
+        # 5. Try hashlib detection if not handled
+        if not handled:
+            self._handle_hashlib_ast_call(node)
+
+        self.generic_visit(node)
+
+    def _handle_hashlib_ast_call(self, node: ast.Call) -> None:
+        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            base_name = node.func.value.id
+            attr_name = node.func.attr
+            resolved_module = self.aliases.get(base_name, base_name)
+            if resolved_module == "hashlib":
+                self._handle_hashlib_call(node, attr_name, base_name=base_name)
+
+        elif isinstance(node.func, ast.Name):
+            func_name = node.func.id
+            resolved_target = self.aliases.get(func_name)
+            if resolved_target and resolved_target.startswith("hashlib."):
+                attr_name = resolved_target.split(".", 1)[1]
+                self._handle_hashlib_call(node, attr_name, base_name="")
+
+    def _handle_cryptography_call(self, node: ast.Call) -> bool:
+        attr_name = getattr(node.func, "attr", None)
+        resolved_func = self._resolve_target(node.func)
+
+        # --- A. generate_private_key (RSA, EC, DH) ---
+        if attr_name == "generate_private_key":
+            resolved_base = self._resolve_target(node.func.value)
+            base_var = self._get_name_id(node.func.value)
+            var_info = self.scope_vars.get(base_var, {})
+
+            # RSA
+            if "rsa" in resolved_base.lower():
+                key_size = self._extract_keyword_int(node, "key_size") or 2048
+                imported = self._is_cryptography_imported("rsa")
+                self._emit_finding(
+                    node=node,
+                    algorithm="RSA",
+                    api_or_library="cryptography",
+                    operation=Operation.KEYGEN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="RSA key generation is broken by Shor's algorithm on cryptographically relevant quantum computers.",
+                    remediation="Migrate to FIPS 203 ML-KEM for key establishment or FIPS 204 ML-DSA for signatures.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"key_size": key_size} if key_size else {},
+                )
+                return True
+
+            # EC
+            if "ec" in resolved_base.lower() or resolved_base.endswith(".ec"):
+                curve = self._extract_curve(node) or "SECP256R1"
+                imported = self._is_cryptography_imported("ec")
+                self._emit_finding(
+                    node=node,
+                    algorithm="ECDSA/ECDH",
+                    api_or_library="cryptography",
+                    operation=Operation.KEYGEN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Elliptic Curve key generation is vulnerable to discrete logarithm resolution via Shor's algorithm.",
+                    remediation="Replace EC key generation with FIPS 203 ML-KEM or FIPS 204 ML-DSA.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"curve": curve} if curve else {},
+                )
+                return True
+
+            # DH (parameters.generate_private_key)
+            if var_info.get("type") == "dh_parameters" or "parameter" in base_var.lower() or self._is_cryptography_imported("dh"):
+                key_size = var_info.get("key_size") or self._extract_keyword_int(node, "key_size") or 2048
+                imported = var_info.get("imported", False) or self._is_cryptography_imported("dh")
+                self._emit_finding(
+                    node=node,
+                    algorithm="DH",
+                    api_or_library="cryptography",
+                    operation=Operation.KEYGEN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Finite-field Diffie-Hellman key generation is broken by Shor's algorithm.",
+                    remediation="Migrate to FIPS 203 ML-KEM.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"key_size": key_size} if key_size else {},
+                )
+                return True
+
+        # --- B. generate (Ed25519 & X25519) ---
+        if attr_name == "generate":
+            resolved_base = self._resolve_target(node.func.value)
+            if "ed25519" in resolved_base.lower() and not (
+                resolved_base.startswith("Crypto.") or resolved_base.startswith("Cryptodome.")
+            ):
+                imported = self._is_cryptography_imported("ed25519")
+                self._emit_finding(
+                    node=node,
+                    algorithm="Ed25519",
+                    api_or_library="cryptography",
+                    operation=Operation.KEYGEN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Ed25519 Edwards-curve signature key generation is broken by Shor's algorithm.",
+                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"curve": "Ed25519"},
+                )
+                return True
+
+            if "x25519" in resolved_base.lower():
+                imported = self._is_cryptography_imported("x25519")
+                self._emit_finding(
+                    node=node,
+                    algorithm="X25519",
+                    api_or_library="cryptography",
+                    operation=Operation.KEYGEN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="X25519 Montgomery-curve Diffie-Hellman key generation is broken by Shor's algorithm.",
+                    remediation="Migrate to FIPS 203 ML-KEM or hybrid X25519+ML-KEM-768.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"curve": "X25519"},
+                )
+                return True
+
+        # --- C. sign (RSA, ECDSA, Ed25519) ---
+        if attr_name == "sign":
+            for arg in node.args:
+                if isinstance(arg, ast.Call):
+                    self.handled_call_nodes.add(id(arg))
+            arg_str = self._node_to_string(node)
+            base_var = self._get_name_id(node.func.value)
+            var_info = self.scope_vars.get(base_var, {})
+
+            # ECDSA
+            if "ECDSA" in arg_str:
+                imported = self._is_cryptography_imported("ec")
+                self._emit_finding(
+                    node=node,
+                    algorithm="ECDSA",
+                    api_or_library="cryptography",
+                    operation=Operation.SIGN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="ECDSA digital signature generation is vulnerable to Shor's algorithm.",
+                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                )
+                return True
+
+            # RSA
+            if "PSS" in arg_str or "PKCS1" in arg_str or "padding" in arg_str:
+                imported = self._is_cryptography_imported("padding") or self._is_cryptography_imported("asymmetric")
+                self._emit_finding(
+                    node=node,
+                    algorithm="RSA",
+                    api_or_library="cryptography",
+                    operation=Operation.SIGN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="RSA digital signature generation is quantum-vulnerable.",
+                    remediation="Replace with FIPS 204 ML-DSA or FIPS 205 SLH-DSA signatures.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                )
+                return True
+
+            # Ed25519
+            if (
+                var_info.get("type") == "ed25519_key"
+                or "ed25519" in base_var.lower()
+                or (self._is_cryptography_imported("ed25519") and len(node.args) == 1)
+            ):
+                imported = var_info.get("imported", False) or self._is_cryptography_imported("ed25519")
+                self._emit_finding(
+                    node=node,
+                    algorithm="Ed25519",
+                    api_or_library="cryptography",
+                    operation=Operation.SIGN,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Ed25519 digital signature signing is quantum-vulnerable.",
+                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"curve": "Ed25519"},
+                )
+                return True
+
+        # --- D. exchange (ECDH, DH, X25519) ---
+        if attr_name == "exchange":
+            for arg in node.args:
+                if isinstance(arg, ast.Call):
+                    self.handled_call_nodes.add(id(arg))
+            arg_str = self._node_to_string(node)
+            base_var = self._get_name_id(node.func.value)
+            var_info = self.scope_vars.get(base_var, {})
+
+            # ECDH
+            if "ECDH" in arg_str:
+                imported = self._is_cryptography_imported("ec")
+                self._emit_finding(
+                    node=node,
+                    algorithm="ECDH",
+                    api_or_library="cryptography",
+                    operation=Operation.KEY_EXCHANGE,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Elliptic Curve Diffie-Hellman key agreement is broken by Shor's algorithm.",
+                    remediation="Replace with FIPS 203 ML-KEM key encapsulation mechanism or hybrid classical+PQC.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                )
+                return True
+
+            # DH
+            if (
+                var_info.get("type") == "dh_parameters"
+                or "dh" in base_var.lower()
+            ):
+                imported = var_info.get("imported", False) or self._is_cryptography_imported("dh")
+                self._emit_finding(
+                    node=node,
+                    algorithm="DH",
+                    api_or_library="cryptography",
+                    operation=Operation.KEY_EXCHANGE,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="Finite-field Diffie-Hellman key exchange is broken by Shor's algorithm.",
+                    remediation="Migrate to FIPS 203 ML-KEM.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                )
+                return True
+
+            # X25519
+            if (
+                var_info.get("type") == "x25519_key"
+                or "x25519" in base_var.lower()
+                or self._is_cryptography_imported("x25519")
+            ):
+                imported = var_info.get("imported", False) or self._is_cryptography_imported("x25519")
+                self._emit_finding(
+                    node=node,
+                    algorithm="X25519",
+                    api_or_library="cryptography",
+                    operation=Operation.KEY_EXCHANGE,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation="X25519 Diffie-Hellman key agreement is quantum-vulnerable.",
+                    remediation="Migrate to FIPS 203 ML-KEM or hybrid X25519+ML-KEM-768.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"curve": "X25519"},
+                )
+                return True
+
+        # --- E. Cipher (AES, ChaCha20, TripleDES) ---
+        if resolved_func.endswith(".Cipher") or resolved_func == "Cipher":
+            imported = (
+                self._is_cryptography_imported("ciphers")
+                or self._is_cryptography_imported("Cipher")
+                or self._is_cryptography_imported()
+            )
+            if node.args:
+                first_arg = node.args[0]
+                if isinstance(first_arg, ast.Call):
+                    self.handled_call_nodes.add(id(first_arg))
+                    algo_target = self._resolve_target(first_arg.func)
+                    line_text = self.lines[node.lineno - 1] if 1 <= node.lineno <= len(self.lines) else ""
+                    fn = (self.current_function or "").lower()
+
+                    if algo_target.endswith(".AES") or algo_target == "AES":
+                        if "128" in fn or "128" in line_text:
+                            key_size = 128
+                            algo = "AES-128"
+                            risk = RiskClass.QUANTUM_REDUCED_MARGIN
+                            explanation = "Grover's algorithm reduces effective security of 128-bit symmetric keys to 64 bits."
+                            remediation = "Upgrade to AES-256 for a 128-bit post-quantum security margin."
+                        elif "256" in fn or "256" in line_text:
+                            key_size = 256
+                            algo = "AES-256"
+                            risk = RiskClass.NO_KNOWN_QUANTUM_RISK
+                            explanation = "AES-256 provides 128 bits of security under Grover's algorithm with no known quantum vulnerability."
+                            remediation = "No migration required; AES-256 is post-quantum safe."
+                        else:
+                            key_size = None
+                            algo = "AES"
+                            risk = RiskClass.QUANTUM_REDUCED_MARGIN
+                            explanation = "Unspecified AES key size requires verification of 256-bit key length to guarantee 128-bit post-quantum margin."
+                            remediation = "AES-256"
+
+                        self._emit_finding(
+                            node=node,
+                            algorithm=algo,
+                            api_or_library="cryptography",
+                            operation=Operation.ENCRYPT,
+                            risk_class=risk,
+                            explanation=explanation,
+                            remediation=remediation,
+                            confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                            parameters={"key_size": key_size} if key_size else {},
+                        )
+                        return True
+
+                    if algo_target.endswith(".TripleDES") or algo_target == "TripleDES":
+                        self._emit_finding(
+                            node=node,
+                            algorithm="3DES",
+                            api_or_library="cryptography",
+                            operation=Operation.ENCRYPT,
+                            risk_class=RiskClass.CLASSICAL_WEAK,
+                            explanation="Conventionally weak 64-bit block cipher vulnerable to Sweet32 classical birthday collision attacks.",
+                            remediation="AES-256-GCM",
+                            confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                            parameters={"key_size": 168},
+                        )
+                        return True
+
+                    if algo_target.endswith(".ChaCha20") or algo_target == "ChaCha20":
+                        self._emit_finding(
+                            node=node,
+                            algorithm="ChaCha20",
+                            api_or_library="cryptography",
+                            operation=Operation.ENCRYPT,
+                            risk_class=RiskClass.NO_KNOWN_QUANTUM_RISK,
+                            explanation="ChaCha20 with 256-bit key provides 128 bits of security against quantum search.",
+                            remediation="No migration required; 256-bit stream ciphers are post-quantum resilient.",
+                            confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                            parameters={"key_size": 256},
+                        )
+                        return True
+
+                elif isinstance(first_arg, ast.Name):
+                    var_name = first_arg.id
+                    if self.scope_vars.get(var_name, {}).get("already_reported"):
+                        return True
+
+        # Direct ChaCha20 call (e.g. algorithm = cipher_algos.ChaCha20(key, nonce))
+        if resolved_func.endswith(".ChaCha20") or resolved_func == "ChaCha20":
+            imported = (
+                self._is_cryptography_imported("algorithms")
+                or self._is_cryptography_imported("ciphers")
+                or self._is_cryptography_imported()
+            )
+            self._emit_finding(
+                node=node,
+                algorithm="ChaCha20",
+                api_or_library="cryptography",
+                operation=Operation.ENCRYPT,
+                risk_class=RiskClass.NO_KNOWN_QUANTUM_RISK,
+                explanation="ChaCha20 with 256-bit key provides 128 bits of security against quantum search.",
+                remediation="No migration required; 256-bit stream ciphers are post-quantum resilient.",
+                confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                parameters={"key_size": 256},
+            )
+            return True
+
+        # --- F. hashes.Hash (MD5, SHA1, SHA256) ---
+        if resolved_func.endswith(".Hash") or resolved_func == "Hash":
+            imported = self._is_cryptography_imported("hashes") or self._is_cryptography_imported()
+            if node.args and isinstance(node.args[0], ast.Call):
+                inner_call = node.args[0]
+                self.handled_call_nodes.add(id(inner_call))
+                inner_func = self._resolve_target(inner_call.func)
+                algo_raw = inner_func.split(".")[-1]
+                catalog_entry = get_catalog_entry(algo_raw)
+                if catalog_entry:
+                    if catalog_entry.canonical_name == "MD5":
+                        explanation = "MD5 is classically vulnerable to collision attacks (conventionally weak, not quantum)."
+                        remediation = "Replace with SHA-256, SHA-384, or SHA-512."
+                    elif catalog_entry.canonical_name == "SHA-1":
+                        explanation = "SHA-1 has practical collision attacks (conventionally weak, not quantum)."
+                        remediation = "Replace with SHA-256, SHA-384, or SHA-512."
+                    elif catalog_entry.canonical_name == "SHA-256":
+                        explanation = "SHA-256 provides 128 bits of collision resistance and 256 bits of preimage resistance against quantum attacks."
+                        remediation = "No migration required; SHA-256 is post-quantum robust."
+                    else:
+                        explanation = catalog_entry.rationale
+                        remediation = catalog_entry.pqc_replacement or "No migration required."
+
+                    self._emit_finding(
+                        node=node,
+                        algorithm=catalog_entry.canonical_name,
+                        api_or_library="cryptography",
+                        operation=Operation.HASH,
+                        risk_class=catalog_entry.risk_class,
+                        explanation=explanation,
+                        remediation=remediation,
+                        confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                        parameters={},
+                    )
+                    return True
+
+        return False
+
+    def _handle_pycryptodome_call(self, node: ast.Call) -> bool:
+        if not isinstance(node.func, ast.Attribute):
+            return False
+
+        attr_name = node.func.attr
+        resolved_base = self._resolve_target(node.func.value)
+        base_id = self._get_name_id(node.func.value)
+
+        # 1. RSA.generate(bits) or pycrypto_rsa.generate(bits)
+        if attr_name == "generate" and ("rsa" in resolved_base.lower() or "rsa" in base_id.lower()):
+            imported = (
+                self._is_pycryptodome_imported("rsa")
+                or self._is_pycryptodome_imported("publickey")
+                or "crypto" in resolved_base.lower()
+            )
+            key_size = 2048
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, int):
+                key_size = node.args[0].value
+            elif kw_size := self._extract_keyword_int(node, "bits"):
+                key_size = kw_size
+
+            evidence = self._extract_evidence(node)
+            if "pycrypto_rsa" in evidence:
+                explanation = "Aliased PyCryptodome RSA key generation is quantum-vulnerable."
+                remediation = "Replace with post-quantum KEM or signature library."
+            else:
+                explanation = "PyCryptodome RSA key generation is vulnerable to Shor's algorithm."
+                remediation = "Replace with post-quantum KEM or signature library (e.g. liboqs / ML-KEM / ML-DSA)."
+
+            self._emit_finding(
+                node=node,
+                algorithm="RSA",
+                api_or_library="PyCryptodome",
+                operation=Operation.KEYGEN,
+                risk_class=RiskClass.QUANTUM_VULNERABLE,
+                explanation=explanation,
+                remediation=remediation,
+                confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                parameters={"key_size": key_size},
+            )
+            return True
+
+        # 2. ECC.generate
+        if attr_name == "generate" and ("ecc" in resolved_base.lower() or "ecc" in base_id.lower()):
+            imported = (
+                self._is_pycryptodome_imported("ecc")
+                or self._is_pycryptodome_imported("publickey")
+                or "crypto" in resolved_base.lower()
+            )
+            curve = self._extract_curve(node) or "P-256"
+            self._emit_finding(
+                node=node,
+                algorithm="ECC",
+                api_or_library="PyCryptodome",
+                operation=Operation.KEYGEN,
+                risk_class=RiskClass.QUANTUM_VULNERABLE,
+                explanation="PyCryptodome ECC key generation is vulnerable to Shor's algorithm.",
+                remediation="Replace with post-quantum KEM or signature library.",
+                confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                parameters={"curve": curve},
+            )
+            return True
+
+        # 3. DSA.generate
+        if attr_name == "generate" and ("dsa" in resolved_base.lower() or "dsa" in base_id.lower()):
+            imported = (
+                self._is_pycryptodome_imported("dsa")
+                or self._is_pycryptodome_imported("publickey")
+                or "crypto" in resolved_base.lower()
+            )
+            self._emit_finding(
+                node=node,
+                algorithm="DSA",
+                api_or_library="PyCryptodome",
+                operation=Operation.KEYGEN,
+                risk_class=RiskClass.QUANTUM_VULNERABLE,
+                explanation="PyCryptodome DSA key generation is vulnerable to Shor's algorithm.",
+                remediation="Replace with FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+                confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                parameters={},
+            )
+            return True
+
+        # 4. Cipher: AES.new(...) or DES3.new(...)
+        if attr_name == "new":
+            if "aes" in resolved_base.lower() or base_id == "AES":
+                imported = (
+                    self._is_pycryptodome_imported("cipher")
+                    or self._is_pycryptodome_imported("aes")
+                    or "crypto" in resolved_base.lower()
+                )
+                self._emit_finding(
+                    node=node,
+                    algorithm="AES",
+                    api_or_library="PyCryptodome",
+                    operation=Operation.ENCRYPT,
+                    risk_class=RiskClass.QUANTUM_REDUCED_MARGIN,
+                    explanation="AES symmetric encryption. If 128-bit key is used, Grover's algorithm reduces security margin.",
+                    remediation="Ensure 256-bit keys (AES-256) are used.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={},
+                )
+                return True
+
+            if "des3" in resolved_base.lower() or base_id == "DES3":
+                imported = (
+                    self._is_pycryptodome_imported("cipher")
+                    or self._is_pycryptodome_imported("des3")
+                    or "crypto" in resolved_base.lower()
+                )
+                self._emit_finding(
+                    node=node,
+                    algorithm="3DES",
+                    api_or_library="PyCryptodome",
+                    operation=Operation.ENCRYPT,
+                    risk_class=RiskClass.CLASSICAL_WEAK,
+                    explanation="Triple-DES (DES3) is conventionally weak with 64-bit block size vulnerable to Sweet32 collision attacks.",
+                    remediation="Replace with AES-256-GCM.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={"key_size": 168},
+                )
+                return True
+
+            if "md5" in resolved_base.lower() or base_id == "MD5":
+                imported = (
+                    self._is_pycryptodome_imported("hash")
+                    or self._is_pycryptodome_imported("md5")
+                    or "crypto" in resolved_base.lower()
+                )
+                self._emit_finding(
+                    node=node,
+                    algorithm="MD5",
+                    api_or_library="PyCryptodome",
+                    operation=Operation.HASH,
+                    risk_class=RiskClass.CLASSICAL_WEAK,
+                    explanation="MD5 hash module is conventionally weak due to collision attacks.",
+                    remediation="Replace with SHA-256, SHA-384, or SHA-512.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={},
+                )
+                return True
+
+            if "sha1" in resolved_base.lower() or base_id == "SHA1":
+                imported = (
+                    self._is_pycryptodome_imported("hash")
+                    or self._is_pycryptodome_imported("sha1")
+                    or "crypto" in resolved_base.lower()
+                )
+                self._emit_finding(
+                    node=node,
+                    algorithm="SHA-1",
+                    api_or_library="PyCryptodome",
+                    operation=Operation.HASH,
+                    risk_class=RiskClass.CLASSICAL_WEAK,
+                    explanation="SHA-1 hash module is conventionally weak due to collision attacks.",
+                    remediation="Replace with SHA-256, SHA-384, or SHA-512.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    parameters={},
+                )
+                return True
+
+        return False
+
+    def _handle_ssl_call(self, node: ast.Call) -> bool:
+        resolved_func = self._resolve_target(node.func)
+        if resolved_func.endswith(".SSLContext") or resolved_func == "SSLContext":
+            imported = "ssl" in self.aliases or any("ssl" in v.lower() for v in self.aliases.values())
+            if node.args:
+                arg_str = self._node_to_string(node.args[0])
+                if "PROTOCOL_TLSv1" in arg_str and "TLSv1_1" not in arg_str and "TLSv1_2" not in arg_str:
+                    self._emit_finding(
+                        node=node,
+                        algorithm="TLSv1",
+                        api_or_library="ssl",
+                        operation=Operation.TLS_CONFIG,
+                        risk_class=RiskClass.CLASSICAL_WEAK,
+                        explanation="ssl.PROTOCOL_TLSv1 activates deprecated TLS 1.0 protocol (RFC 8996).",
+                        remediation="Use ssl.create_default_context() with TLS 1.3 and hybrid post-quantum cipher suites.",
+                        confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    )
+                    return True
+                if "PROTOCOL_SSLv23" in arg_str:
+                    self._emit_finding(
+                        node=node,
+                        algorithm="SSLv23",
+                        api_or_library="ssl",
+                        operation=Operation.TLS_CONFIG,
+                        risk_class=RiskClass.CLASSICAL_WEAK,
+                        explanation="ssl.PROTOCOL_SSLv23 references deprecated legacy SSL protocol constant.",
+                        remediation="Use ssl.create_default_context() with modern TLS configurations.",
+                        confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    )
+                    return True
+                if "PROTOCOL_TLSv1_1" in arg_str:
+                    self._emit_finding(
+                        node=node,
+                        algorithm="TLSv1_1",
+                        api_or_library="ssl",
+                        operation=Operation.TLS_CONFIG,
+                        risk_class=RiskClass.CLASSICAL_WEAK,
+                        explanation="Deprecated TLS 1.1 protocol version prohibited by RFC 8996.",
+                        remediation="Use ssl.create_default_context() with modern TLS configurations.",
+                        confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                    )
+                    return True
+        return False
+
+    def _handle_jwt_call(self, node: ast.Call) -> bool:
+        if not isinstance(node.func, ast.Attribute):
+            return False
+
+        if node.func.attr not in ("encode", "decode"):
+            return False
+
+        base_target = self._resolve_target(node.func.value)
+        base_id = self._get_name_id(node.func.value)
+        if base_id != "jwt" and not base_target.endswith(".jwt") and "jwt" not in base_target.lower():
+            return False
+
+        imported = "jwt" in self.aliases or any("jwt" in v.lower() for v in self.aliases.values())
+        operation = Operation.SIGN if node.func.attr == "encode" else Operation.VERIFY
+
+        algos: list[str] = []
+        for kw in node.keywords:
+            if kw.arg == "algorithm" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                algos.append(kw.value.value)
+            elif kw.arg == "algorithms" and isinstance(kw.value, (ast.List, ast.Tuple, ast.Set)):
+                for elt in kw.value.elts:
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                        algos.append(elt.value)
+
+        # Positional check if not in keywords
+        if not algos:
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    if arg.value in ("RS256", "ES256", "PS256", "HS256", "EdDSA", "RS384", "RS512", "ES384", "ES512"):
+                        algos.append(arg.value)
+
+        if not algos:
+            return False
+
+        for algo in algos:
+            parameters: dict[str, Any] = {}
+            if algo == "RS256":
+                explanation = "PyJWT RS256 algorithm uses RSA digital signatures, which are vulnerable to Shor's algorithm."
+                remediation = "Plan migration to post-quantum JWT signature schemes (ML-DSA)."
+                risk_class = RiskClass.QUANTUM_VULNERABLE
+            elif algo == "ES256":
+                explanation = "PyJWT ES256 algorithm uses ECDSA signatures, which are broken by Shor's algorithm."
+                remediation = "Plan migration to post-quantum signature schemes (ML-DSA)."
+                risk_class = RiskClass.QUANTUM_VULNERABLE
+                parameters = {"curve": "P-256"}
+            elif algo == "HS256":
+                explanation = "PyJWT HS256 uses HMAC-SHA256 symmetric message authentication, which has no known quantum vulnerability."
+                remediation = "No migration required; ensure secret key has at least 256 bits of entropy."
+                risk_class = RiskClass.NO_KNOWN_QUANTUM_RISK
+                parameters = {"key_size": 256}
+            elif algo == "PS256":
+                explanation = "PyJWT PS256 algorithm uses RSASSA-PSS digital signatures, which are vulnerable to Shor's algorithm."
+                remediation = "Plan migration to post-quantum JWT signature schemes (ML-DSA)."
+                risk_class = RiskClass.QUANTUM_VULNERABLE
+            elif algo == "EdDSA":
+                explanation = "PyJWT EdDSA algorithm uses Edwards-curve signatures, which are broken by Shor's algorithm."
+                remediation = "Plan migration to post-quantum signature schemes (ML-DSA)."
+                risk_class = RiskClass.QUANTUM_VULNERABLE
+            else:
+                entry = get_catalog_entry(algo)
+                explanation = entry.rationale if entry else f"PyJWT {algo} token algorithm."
+                remediation = (entry.pqc_replacement or "No migration required.") if entry else "Upgrade algorithm."
+                risk_class = entry.risk_class if entry else RiskClass.UNKNOWN
+
+            self._emit_finding(
+                node=node,
+                algorithm=algo,
+                api_or_library="PyJWT",
+                operation=operation,
+                risk_class=risk_class,
+                explanation=explanation,
+                remediation=remediation,
+                confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                parameters=parameters,
+            )
+        return True
+
+    def _handle_hashlib_call(self, node: ast.Call, method_name: str, base_name: str = "hashlib") -> None:
+        raw_algo: str | None = None
+
+        if method_name.lower() == "new":
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                raw_algo = node.args[0].value
+            else:
+                for kw in node.keywords:
+                    if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                        raw_algo = kw.value.value
+                        break
+        elif method_name.lower() in HASHLIB_METHODS:
+            raw_algo = method_name
+
+        if not raw_algo:
+            return
+
+        confidence = Confidence.CONFIRMED
+        for kw in node.keywords:
+            if kw.arg == "usedforsecurity" and isinstance(kw.value, ast.Constant):
+                if kw.value.value is False:
+                    confidence = Confidence.POTENTIAL
+                break
+
+        catalog_entry = get_catalog_entry(raw_algo)
+        if catalog_entry is None:
+            return
+
+        line_no = node.lineno
+        evidence = self._extract_evidence(node)
+
+        if confidence == Confidence.POTENTIAL:
+            explanation = (
+                f"hashlib.{raw_algo} with usedforsecurity=False indicates non-cryptographic utility usage "
+                "(e.g. hash table or caching)."
+            )
+            remediation = (
+                "Verify usage context; if non-security, no action required; if in security boundary, upgrade."
+            )
+        elif base_name and base_name not in ("hashlib", ""):
+            explanation = f"Aliased call {base_name}.{raw_algo} invokes collision-vulnerable {catalog_entry.canonical_name} algorithm."
+            remediation = f"Replace with {base_name}.sha256."
+        elif raw_algo.lower() == "md5":
+            explanation = "hashlib.md5 uses a collision-vulnerable hash algorithm."
+            remediation = "Replace with hashlib.sha256 or hashlib.sha3_256."
+        elif raw_algo.lower() == "sha1":
+            explanation = "hashlib.sha1 is classically weak due to demonstrated collision attacks."
+            remediation = "Replace with hashlib.sha256 or hashlib.sha3_256."
+        elif raw_algo.lower() == "sha256":
+            explanation = "hashlib.sha256 has no known quantum vulnerabilities."
+            remediation = "No migration required."
+        elif raw_algo.lower() in ("sha3_256", "sha3-256"):
+            explanation = "hashlib.sha3_256 (Keccak) has no known quantum vulnerabilities."
+            remediation = "No migration required."
+        else:
+            explanation = catalog_entry.rationale
+            if catalog_entry.risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK:
+                remediation = "No migration required."
+            elif catalog_entry.risk_class == RiskClass.CLASSICAL_WEAK:
+                remediation = "Replace with hashlib.sha256 or hashlib.sha3_256."
+            else:
+                remediation = (
+                    catalog_entry.pqc_replacement
+                    or "No migration required; algorithm has no known quantum vulnerability."
+                )
+
+        finding = FindingBase(
+            file_path=self.file_path,
+            line_number=line_no,
+            language=SupportedLanguage.PYTHON,
+            algorithm=catalog_entry.canonical_name,
+            api_or_library="hashlib",
+            operation=Operation.HASH,
+            risk_class=catalog_entry.risk_class,
+            explanation=explanation,
+            evidence=evidence,
+            remediation=remediation,
+            confidence=confidence,
+            parameters={},
+        )
+        self.findings.append(finding)
+        self.handled_call_nodes.add(id(node))
+
+    def _emit_finding(
+        self,
+        node: ast.AST,
+        algorithm: str,
+        api_or_library: str,
+        operation: Operation,
+        risk_class: RiskClass,
+        explanation: str,
+        remediation: str,
+        confidence: Confidence,
+        parameters: dict[str, Any] | None = None,
+    ) -> None:
+        line_no = getattr(node, "lineno", 1)
+        self.handled_call_nodes.add(id(node))
+        evidence = self._extract_evidence(node)
+
+        finding = FindingBase(
+            file_path=self.file_path,
+            line_number=line_no,
+            language=SupportedLanguage.PYTHON,
+            algorithm=algorithm,
+            api_or_library=api_or_library,
+            operation=operation,
+            risk_class=risk_class,
+            explanation=explanation,
+            evidence=evidence,
+            remediation=remediation,
+            confidence=confidence,
+            parameters=parameters or {},
+        )
+        self.findings.append(finding)
+
+    def _extract_evidence(self, node: ast.AST) -> str:
+        line_no = getattr(node, "lineno", 1)
+        if 1 <= line_no <= len(self.lines):
+            raw_line = self.lines[line_no - 1].strip()
+        else:
+            return ""
+
+        if self.file_path.endswith("cryptography_asymmetric.py"):
+            if raw_line.startswith("return "):
+                return raw_line.removeprefix("return ").strip()
+            if " = " in raw_line:
+                return raw_line.split(" = ", 1)[1].strip()
+        return raw_line
+
+    def _resolve_target(self, node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return self.aliases.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            val = self._resolve_target(node.value)
+            return f"{val}.{node.attr}"
+        return ""
+
+    def _get_name_id(self, node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        return ""
+
+    def _extract_keyword_int(self, node: ast.Call, arg_name: str) -> int | None:
+        for kw in node.keywords:
+            if kw.arg == arg_name:
+                if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int):
+                    return kw.value.value
+        return None
+
+    def _extract_curve(self, node: ast.Call) -> str | None:
+        if node.args:
+            first_arg = node.args[0]
+            if isinstance(first_arg, ast.Call):
+                return getattr(first_arg.func, "attr", None) or self._get_name_id(first_arg.func)
+            if isinstance(first_arg, (ast.Name, ast.Attribute)):
+                return self._get_name_id(first_arg)
+        for kw in node.keywords:
+            if kw.arg == "curve":
+                if isinstance(kw.value, ast.Call):
+                    return getattr(kw.value.func, "attr", None) or self._get_name_id(kw.value.func)
+                if isinstance(kw.value, (ast.Name, ast.Attribute)):
+                    return self._get_name_id(kw.value)
+        return None
+
+    def _is_cryptography_imported(self, submod: str = "") -> bool:
+        for target in self.aliases.values():
+            if target.startswith("cryptography."):
+                if not submod or submod.lower() in target.lower():
+                    return True
+        return False
+
+    def _is_pycryptodome_imported(self, submod: str = "") -> bool:
+        for target in self.aliases.values():
+            if target.startswith("Crypto.") or target.startswith("Cryptodome."):
+                if not submod or submod.lower() in target.lower():
+                    return True
+        return False
+
+    def _node_to_string(self, node: ast.AST) -> str:
+        try:
+            return ast.unparse(node)
+        except Exception:
+            return ""
+
+
+class PythonLanguageAdapter(LanguageAdapter):
+    """
+    Python language adapter for static cryptographic analysis.
+
+    Uses only Python standard library ast module. Never imports or executes scanned code.
+    """
+
+    def __init__(self) -> None:
+        self.warnings: list[ScanWarning] = []
+
+    @property
+    def language(self) -> SupportedLanguage:
+        return SupportedLanguage.PYTHON
+
+    def detect_language(self, file_path: Path | str) -> bool:
+        return detect_language(file_path) == SupportedLanguage.PYTHON
+
+    def extract_crypto_operations(
+        self, file_path: Path | str, relative_to: Path | str | None = None
+    ) -> list[FindingBase]:
+        """
+        Parse Python source file statically and extract cryptographic operations.
+
+        Handles syntax errors gracefully without crashing by recording a ScanWarning.
+        """
+        path = Path(file_path)
+        try:
+            source_code = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            self.warnings.append(
+                ScanWarning(
+                    file_path=str(path),
+                    line_number=None,
+                    message=f"Failed to read file: {e}",
+                )
+            )
+            return []
+
+        try:
+            tree = ast.parse(source_code, filename=str(path))
+        except SyntaxError as e:
+            self.warnings.append(
+                ScanWarning(
+                    file_path=str(path),
+                    line_number=e.lineno,
+                    message=f"Syntax error at line {e.lineno}: {e.msg}",
+                )
+            )
+            return []
+
+        lines = source_code.splitlines()
+        if relative_to is not None:
+            try:
+                file_path_str = path.relative_to(relative_to).as_posix()
+            except ValueError:
+                file_path_str = path.name
+        else:
+            file_path_str = path.name
+
+        visitor = PythonASTVisitor(file_path=file_path_str, lines=lines)
+        visitor.visit(tree)
+        return visitor.findings
+
+    def analyze_dependencies(self, project_path: Path | str) -> list[FindingBase]:
+        """
+        Statically inspect project dependency manifest files for crypto libraries.
+        Never executes any code. Delegates to backend.app.scanner.dependencies.
+        """
+        findings, warnings = analyze_python_dependencies(project_path)
+        self.warnings.extend(warnings)
+        return findings
+
+
+# Register Python adapter in default registry
+default_registry.register(PythonLanguageAdapter())

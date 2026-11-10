@@ -1,0 +1,34 @@
+# Core application dependencies
+fastapi==0.115.0
+uvicorn[standard]>=0.30.0
+
+# Traps: packages named in comments
+# cryptography>=43.0.0
+# pip install rsa
+
+# Trap: inline comment naming a crypto package
+requests==2.31.0 # Requires pyjwt internally
+
+# Trap: look-alike package names
+cryptography-fake>=1.0.0
+rsa-tools==0.2.0
+
+# Trap: -r include pointing outside the scanned root (must be ignored)
+-r ../outside_requirements.txt
+--requirement ../../external_requirements.txt
+
+# Valid crypto requirement with extras
+cryptography[ssh]>=43.0.0
+
+# Valid crypto requirement with uppercase name
+PYOPENSSL>=24.0.0
+
+# Valid crypto requirement with environment marker
+paramiko>=2.11.0; python_version >= '3.10'
+
+# Valid crypto requirement with line continuation
+pyjwt>=2.8.0 \
+    --no-binary :all:
+
+# Valid -r include pointing inside the root
+-r nested/inner_requirements.txt

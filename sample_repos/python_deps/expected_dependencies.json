@@ -1,0 +1,110 @@
+[
+  {
+    "file": "requirements.txt",
+    "line": 21,
+    "language": "python",
+    "algorithm": "cryptography",
+    "api_or_library": "cryptography",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "cryptography[ssh]>=43.0.0",
+    "explanation": "Declares cryptography, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "requirements.txt",
+    "line": 24,
+    "language": "python",
+    "algorithm": "pyopenssl",
+    "api_or_library": "pyopenssl",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "PYOPENSSL>=24.0.0",
+    "explanation": "Declares pyopenssl, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "requirements.txt",
+    "line": 27,
+    "language": "python",
+    "algorithm": "paramiko",
+    "api_or_library": "paramiko",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "paramiko>=2.11.0; python_version >= '3.10'",
+    "explanation": "Declares paramiko, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "requirements.txt",
+    "line": 30,
+    "language": "python",
+    "algorithm": "pyjwt",
+    "api_or_library": "pyjwt",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "pyjwt>=2.8.0 \\",
+    "explanation": "Declares pyjwt, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "nested/inner_requirements.txt",
+    "line": 2,
+    "language": "python",
+    "algorithm": "ecdsa",
+    "api_or_library": "ecdsa",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "ecdsa>=0.18.0",
+    "explanation": "Declares ecdsa, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "pyproject.toml",
+    "line": 11,
+    "language": "python",
+    "algorithm": "pycryptodome",
+    "api_or_library": "pycryptodome",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "\"pycryptodome>=3.20.0\",",
+    "explanation": "Declares pycryptodome, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "pyproject.toml",
+    "line": 17,
+    "language": "python",
+    "algorithm": "pynacl",
+    "api_or_library": "pynacl",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "\"pynacl>=1.5.0; sys_platform != 'win32'\",",
+    "explanation": "Declares pynacl, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "pyproject.toml",
+    "line": 22,
+    "language": "python",
+    "algorithm": "rsa",
+    "api_or_library": "rsa",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "rsa = \"^4.9\"",
+    "explanation": "Declares rsa, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  },
+  {
+    "file": "setup.py",
+    "line": 11,
+    "language": "python",
+    "algorithm": "pycryptodomex",
+    "api_or_library": "pycryptodomex",
+    "operation": "dependency",
+    "risk_class": "unknown",
+    "confidence": "potential",
+    "evidence": "\"pycryptodomex>=3.20.0\",",
+    "explanation": "Declares pycryptodomex, a cryptographic library. Presence does not show which algorithms are used; check the code findings."
+  }
+]

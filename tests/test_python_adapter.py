@@ -1,0 +1,674 @@
+"""Unit tests for PythonLanguageAdapter (Part 1: AST, imports, aliases, hashlib)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.models.finding import Confidence, Operation, RiskClass, SupportedLanguage
+from app.scanner.adapters.python_adapter import PythonLanguageAdapter, ScanWarning
+from app.scanner.base import default_registry
+
+SAMPLE_REPOS_DIR = Path("sample_repos/python_crypto")
+EXPECTED_FINDINGS_FILE = SAMPLE_REPOS_DIR / "expected_findings.json"
+
+
+def test_python_adapter_hashlib_usage_matches_expected_findings():
+    """
+    Test PythonLanguageAdapter against sample_repos/python_crypto/hashlib_usage.py.
+
+    Compares extracted findings against expected_findings.json for hashlib rows only.
+    Verifies: file, line, language, algorithm, api_or_library, operation, risk_class,
+    confidence, evidence, explanation, and remediation.
+    """
+    assert EXPECTED_FINDINGS_FILE.exists(), f"Missing {EXPECTED_FINDINGS_FILE}"
+
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    # Filter expected rows for hashlib_usage.py
+    expected_rows = [row for row in all_expected if row.get("file") == "hashlib_usage.py"]
+    assert len(expected_rows) == 6, f"Expected exactly 6 hashlib findings, found {len(expected_rows)}"
+
+    target_file = SAMPLE_REPOS_DIR / "hashlib_usage.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(target_file)
+
+    assert len(findings) == 6, f"Scanner found {len(findings)} findings, expected 6"
+    assert len(adapter.warnings) == 0
+
+    # Map findings by line number for 1:1 comparison
+    findings_by_line = {f.line_number: f for f in findings}
+    expected_by_line = {row["line"]: row for row in expected_rows}
+
+    assert set(findings_by_line.keys()) == {8, 13, 18, 23, 28, 33}
+
+    for line_no, expected in expected_by_line.items():
+        finding = findings_by_line[line_no]
+
+        # Core schema fields
+        assert finding.file_path == expected["file"]
+        assert finding.line_number == expected["line"]
+        assert finding.language.value == expected["language"]
+        assert finding.language == SupportedLanguage.PYTHON
+        assert finding.algorithm == expected["algorithm"]
+        assert finding.api_or_library == expected["api_or_library"]
+        assert finding.api_or_library == "hashlib"
+        assert finding.operation.value == expected["operation"]
+        assert finding.operation == Operation.HASH
+        assert finding.risk_class.value == expected["risk_class"]
+        assert finding.confidence.value == expected["confidence"]
+        assert finding.evidence == expected["evidence"]
+
+        # Explanation and remediation must be non-empty strings
+        assert isinstance(finding.explanation, str) and len(finding.explanation) > 0
+        assert isinstance(finding.remediation, str) and len(finding.remediation) > 0
+
+    # Verify line 33 is the usedforsecurity=False trap with POTENTIAL confidence
+    trap_finding = findings_by_line[33]
+    assert trap_finding.confidence == Confidence.POTENTIAL
+    assert "usedforsecurity=False" in trap_finding.explanation
+    assert trap_finding.risk_class == RiskClass.CLASSICAL_WEAK
+
+
+def test_python_adapter_import_aliases_and_forms(tmp_path: Path):
+    """Verify alias resolution: 'import x as y', 'from x import y as z', direct calls."""
+    code = """
+import hashlib as hl
+from hashlib import md5 as custom_md5
+from hashlib import sha256
+from hashlib import new as hl_new
+
+def test_calls(payload: bytes):
+    a = hl.sha256(payload)
+    b = custom_md5(payload)
+    c = sha256(payload)
+    d = hl_new("md5", payload)
+    return a, b, c, d
+"""
+    test_file = tmp_path / "aliases.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 4
+    by_line = {f.line_number: f for f in findings}
+
+    # Line 8: hl.sha256
+    assert by_line[8].algorithm == "SHA-256"
+    assert by_line[8].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+    assert by_line[8].confidence == Confidence.CONFIRMED
+
+    # Line 9: custom_md5 -> MD5
+    assert by_line[9].algorithm == "MD5"
+    assert by_line[9].risk_class == RiskClass.CLASSICAL_WEAK
+    assert by_line[9].confidence == Confidence.CONFIRMED
+
+    # Line 10: sha256
+    assert by_line[10].algorithm == "SHA-256"
+    assert by_line[10].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+
+    # Line 11: hl_new("md5") -> MD5
+    assert by_line[11].algorithm == "MD5"
+    assert by_line[11].risk_class == RiskClass.CLASSICAL_WEAK
+
+
+def test_python_adapter_hashlib_new_variants(tmp_path: Path):
+    """Verify hashlib.new with positional, keyword, and usedforsecurity arguments."""
+    code = """
+import hashlib
+
+def hashing():
+    h1 = hashlib.new("sha256")
+    h2 = hashlib.new("sha3_512")
+    h3 = hashlib.new(name="sha1")
+    h4 = hashlib.new("md5", usedforsecurity=False)
+    h5 = hashlib.new("shake_128")
+    return h1, h2, h3, h4, h5
+"""
+    test_file = tmp_path / "new_variants.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 5
+    by_line = {f.line_number: f for f in findings}
+
+    # Line 5: sha256
+    assert by_line[5].algorithm == "SHA-256"
+    assert by_line[5].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+    assert by_line[5].confidence == Confidence.CONFIRMED
+
+    # Line 6: sha3_512
+    assert by_line[6].algorithm == "SHA3-512"
+    assert by_line[6].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+
+    # Line 7: name="sha1"
+    assert by_line[7].algorithm == "SHA-1"
+    assert by_line[7].risk_class == RiskClass.CLASSICAL_WEAK
+
+    # Line 8: usedforsecurity=False
+    assert by_line[8].algorithm == "MD5"
+    assert by_line[8].confidence == Confidence.POTENTIAL
+    assert by_line[8].risk_class == RiskClass.CLASSICAL_WEAK
+
+    # Line 9: shake_128
+    assert by_line[9].algorithm == "SHAKE128"
+    assert by_line[9].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+
+
+def test_python_adapter_wildcard_import(tmp_path: Path):
+    """Verify 'from hashlib import *' resolution."""
+    code = """
+from hashlib import *
+
+def run(data: bytes):
+    return md5(data), sha256(data)
+"""
+    test_file = tmp_path / "wildcard.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 2
+    algos = {f.algorithm for f in findings}
+    assert algos == {"MD5", "SHA-256"}
+
+
+def test_python_adapter_syntax_error_resilience(tmp_path: Path):
+    """Verify syntax errors do not crash the scanner and are recorded as ScanWarning."""
+    broken_code = """
+def invalid_python_syntax(:
+    print "missing parens and invalid token"
+"""
+    test_file = tmp_path / "broken_syntax.py"
+    test_file.write_text(broken_code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    # Must return empty list, not crash
+    assert findings == []
+    # Must record warning
+    assert len(adapter.warnings) == 1
+    warning = adapter.warnings[0]
+    assert isinstance(warning, ScanWarning)
+    assert str(test_file) in warning.file_path
+    assert warning.line_number == 2
+    assert "Syntax error" in warning.message
+
+
+def test_python_adapter_file_read_error(tmp_path: Path):
+    """Verify missing file does not crash and records ScanWarning."""
+    non_existent = tmp_path / "does_not_exist.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(non_existent)
+
+    assert findings == []
+    assert len(adapter.warnings) == 1
+    assert "Failed to read file" in adapter.warnings[0].message
+
+
+def test_python_adapter_traps_produce_zero_findings():
+    """
+    Verify NO-FINDING traps: comments, docstrings, variable names, and string literals
+    must NOT produce any findings.
+    """
+    traps_file = SAMPLE_REPOS_DIR / "traps_no_findings.py"
+    assert traps_file.exists(), f"Missing {traps_file}"
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(traps_file)
+
+    assert findings == [], f"Expected 0 findings on traps file, but got {len(findings)}: {findings}"
+    assert len(adapter.warnings) == 0
+
+
+def test_python_adapter_dependency_analysis(tmp_path: Path):
+    """Verify static analysis of requirements.txt and pyproject.toml."""
+    req_file = tmp_path / "requirements.txt"
+    req_file.write_text(
+        """
+# Project requirements
+fastapi==0.115.0
+cryptography>=43.0.0
+requests==2.31.0
+pycryptodome~=3.20.0
+""",
+        encoding="utf-8",
+    )
+
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        """
+[project]
+dependencies = [
+    "pyjwt>=2.8.0",
+    "pynacl>=1.5.0",
+    "click>=8.0.0",
+]
+""",
+        encoding="utf-8",
+    )
+
+    adapter = PythonLanguageAdapter()
+    deps = adapter.analyze_dependencies(tmp_path)
+
+    assert sorted([d.algorithm for d in deps]) == ["cryptography", "pycryptodome", "pyjwt", "pynacl"]
+    for d in deps:
+        assert d.operation == Operation.DEPENDENCY
+        assert d.risk_class == RiskClass.UNKNOWN
+        assert d.confidence == Confidence.POTENTIAL
+        assert len(d.evidence) > 0
+        assert "Declares " in d.explanation
+
+
+def test_python_adapter_registry_integration():
+    """Verify PythonLanguageAdapter is registered in default_registry."""
+    adapter = default_registry.get(SupportedLanguage.PYTHON)
+    assert isinstance(adapter, PythonLanguageAdapter)
+
+    file_adapter = default_registry.get_for_file("my_module.py")
+    assert isinstance(file_adapter, PythonLanguageAdapter)
+
+
+def test_python_adapter_cryptography_asymmetric_matches_expected_findings():
+    """
+    Test PythonLanguageAdapter against sample_repos/python_crypto/cryptography_asymmetric.py.
+
+    Compares all extracted findings against expected_findings.json for these 11 rows.
+    Verifies: file, line, algorithm, operation, risk_class, confidence, evidence,
+    explanation, remediation, and parameter extraction (key_size, curve).
+    """
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    expected_rows = [r for r in all_expected if r.get("file") == "cryptography_asymmetric.py"]
+    assert len(expected_rows) == 11, f"Expected 11 asymmetric findings, found {len(expected_rows)}"
+
+    target_file = SAMPLE_REPOS_DIR / "cryptography_asymmetric.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(target_file)
+
+    assert len(findings) == 11, f"Scanner found {len(findings)} findings, expected 11"
+    assert len(adapter.warnings) == 0
+
+    findings_by_line = {f.line_number: f for f in findings}
+    expected_by_line = {r["line"]: r for r in expected_rows}
+
+    assert set(findings_by_line.keys()) == {15, 23, 35, 40, 45, 51, 56, 61, 63, 69, 71}
+
+    for line_no, exp in expected_by_line.items():
+        finding = findings_by_line[line_no]
+
+        assert finding.file_path == exp["file"]
+        assert finding.line_number == exp["line"]
+        assert finding.language.value == exp["language"]
+        assert finding.language == SupportedLanguage.PYTHON
+        assert finding.algorithm == exp["algorithm"]
+        assert finding.api_or_library == exp["api_or_library"]
+        assert finding.api_or_library == "cryptography"
+        assert finding.operation.value == exp["operation"]
+        assert finding.risk_class.value == exp["risk_class"]
+        assert finding.confidence.value == exp["confidence"]
+        assert finding.confidence == Confidence.CONFIRMED
+        assert finding.evidence == exp["evidence"]
+        assert finding.explanation == exp["explanation"]
+        assert finding.remediation == exp["remediation"]
+
+    # Parameter extraction assertions
+    assert findings_by_line[15].parameters == {"key_size": 2048}
+    assert findings_by_line[35].parameters == {"curve": "SECP256R1"}
+    assert findings_by_line[51].parameters == {"key_size": 2048}
+    assert findings_by_line[61].parameters == {"curve": "Ed25519"}
+    assert findings_by_line[63].parameters == {"curve": "Ed25519"}
+    assert findings_by_line[69].parameters == {"curve": "X25519"}
+    assert findings_by_line[71].parameters == {"curve": "X25519"}
+
+
+def test_python_adapter_cryptography_symmetric_and_hashes_matches_expected_findings():
+    """
+    Test PythonLanguageAdapter against sample_repos/python_crypto/cryptography_symmetric_and_hashes.py.
+
+    Compares all extracted findings against expected_findings.json for these 6 rows.
+    Verifies: file, line, algorithm, operation, risk_class, confidence, evidence,
+    explanation, remediation, and parameter extraction (key_size).
+    """
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    expected_rows = [r for r in all_expected if r.get("file") == "cryptography_symmetric_and_hashes.py"]
+    assert len(expected_rows) == 6, f"Expected 6 symmetric findings, found {len(expected_rows)}"
+
+    target_file = SAMPLE_REPOS_DIR / "cryptography_symmetric_and_hashes.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(target_file)
+
+    assert len(findings) == 6, f"Scanner found {len(findings)} findings, expected 6"
+    assert len(adapter.warnings) == 0
+
+    findings_by_line = {f.line_number: f for f in findings}
+    expected_by_line = {r["line"]: r for r in expected_rows}
+
+    assert set(findings_by_line.keys()) == {9, 15, 21, 27, 34, 41}
+
+    for line_no, exp in expected_by_line.items():
+        finding = findings_by_line[line_no]
+
+        assert finding.file_path == exp["file"]
+        assert finding.line_number == exp["line"]
+        assert finding.language.value == exp["language"]
+        assert finding.language == SupportedLanguage.PYTHON
+        assert finding.algorithm == exp["algorithm"]
+        assert finding.api_or_library == exp["api_or_library"]
+        assert finding.api_or_library == "cryptography"
+        assert finding.operation.value == exp["operation"]
+        assert finding.risk_class.value == exp["risk_class"]
+        assert finding.confidence.value == exp["confidence"]
+        assert finding.confidence == Confidence.CONFIRMED
+        assert finding.evidence == exp["evidence"]
+        assert finding.explanation == exp["explanation"]
+        assert finding.remediation == exp["remediation"]
+
+    # Parameter extraction assertions
+    assert findings_by_line[9].parameters == {"key_size": 128}
+    assert findings_by_line[15].parameters == {"key_size": 256}
+    assert findings_by_line[21].parameters == {"key_size": 256}
+
+
+def test_python_adapter_confidence_marking_when_unresolved_import(tmp_path: Path):
+    """
+    Verify: confidence is 'confirmed' only when the API call and its library import
+    are both resolved; otherwise 'potential'.
+    """
+    unimported_code = """
+def unimported_keygen():
+    # Calling rsa.generate_private_key without importing from cryptography
+    return rsa.generate_private_key(key_size=2048)
+
+def unimported_ec():
+    return ec.generate_private_key(curve=SECP256R1())
+"""
+    test_file = tmp_path / "unimported.py"
+    test_file.write_text(unimported_code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 2
+    by_algo = {f.algorithm: f for f in findings}
+
+    # API call pattern recognized, but library import unresolved -> POTENTIAL
+    assert by_algo["RSA"].confidence == Confidence.POTENTIAL
+    assert by_algo["ECDSA/ECDH"].confidence == Confidence.POTENTIAL
+
+
+def test_python_adapter_triple_des_cipher(tmp_path: Path):
+    """Verify Cipher with TripleDES extraction and parameter mapping."""
+    code = """
+from cryptography.hazmat.primitives.ciphers import Cipher, modes
+from cryptography.hazmat.primitives.ciphers import algorithms as cipher_algos
+
+def create_3des_cipher(key: bytes, iv: bytes):
+    return Cipher(cipher_algos.TripleDES(key), modes.CBC(iv))
+"""
+    test_file = tmp_path / "triple_des.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 1
+    f = findings[0]
+    assert f.algorithm == "3DES"
+    assert f.risk_class == RiskClass.CLASSICAL_WEAK
+    assert f.operation == Operation.ENCRYPT
+    assert f.confidence == Confidence.CONFIRMED
+    assert f.parameters == {"key_size": 168}
+
+
+def test_python_adapter_pycryptodome_matches_expected_findings():
+    """
+    Test PythonLanguageAdapter against sample_repos/python_crypto/pycryptodome_usage.py.
+
+    Compares all extracted findings against expected_findings.json for these 4 rows.
+    Verifies: file, line, algorithm, operation, risk_class, confidence, evidence,
+    explanation, remediation, and parameter extraction (key_size).
+    """
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    expected_rows = [r for r in all_expected if r.get("file") == "pycryptodome_usage.py"]
+    assert len(expected_rows) == 4, f"Expected 4 pycryptodome findings, found {len(expected_rows)}"
+
+    target_file = SAMPLE_REPOS_DIR / "pycryptodome_usage.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(target_file)
+
+    assert len(findings) == 4, f"Scanner found {len(findings)} findings, expected 4"
+    assert len(adapter.warnings) == 0
+
+    findings_by_line = {f.line_number: f for f in findings}
+    expected_by_line = {r["line"]: r for r in expected_rows}
+
+    assert set(findings_by_line.keys()) == {9, 14, 19, 24}
+
+    for line_no, exp in expected_by_line.items():
+        finding = findings_by_line[line_no]
+
+        assert finding.file_path == exp["file"]
+        assert finding.line_number == exp["line"]
+        assert finding.language.value == exp["language"]
+        assert finding.language == SupportedLanguage.PYTHON
+        assert finding.algorithm == exp["algorithm"]
+        assert finding.api_or_library == exp["api_or_library"]
+        assert finding.api_or_library == "PyCryptodome"
+        assert finding.operation.value == exp["operation"]
+        assert finding.risk_class.value == exp["risk_class"]
+        assert finding.confidence.value == exp["confidence"]
+        assert finding.confidence == Confidence.CONFIRMED
+        assert finding.evidence == exp["evidence"]
+        assert finding.explanation == exp["explanation"]
+        assert finding.remediation == exp["remediation"]
+
+    # Parameter extraction assertions
+    assert findings_by_line[9].parameters == {"key_size": 2048}
+    assert findings_by_line[14].parameters == {"key_size": 3072}
+    assert findings_by_line[24].parameters == {"key_size": 168}
+
+
+def test_python_adapter_ssl_and_jwt_matches_expected_findings():
+    """
+    Test PythonLanguageAdapter against sample_repos/python_crypto/ssl_and_jwt.py.
+
+    Compares all extracted findings against expected_findings.json for these 5 rows.
+    Verifies: file, line, algorithm, operation, risk_class, confidence, evidence,
+    explanation, and remediation.
+    """
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    expected_rows = [r for r in all_expected if r.get("file") == "ssl_and_jwt.py"]
+    assert len(expected_rows) == 5, f"Expected 5 ssl/jwt findings, found {len(expected_rows)}"
+
+    target_file = SAMPLE_REPOS_DIR / "ssl_and_jwt.py"
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(target_file)
+
+    assert len(findings) == 5, f"Scanner found {len(findings)} findings, expected 5"
+    assert len(adapter.warnings) == 0
+
+    findings_by_line = {f.line_number: f for f in findings}
+    expected_by_line = {r["line"]: r for r in expected_rows}
+
+    assert set(findings_by_line.keys()) == {8, 13, 18, 23, 28}
+
+    for line_no, exp in expected_by_line.items():
+        finding = findings_by_line[line_no]
+
+        assert finding.file_path == exp["file"]
+        assert finding.line_number == exp["line"]
+        assert finding.language.value == exp["language"]
+        assert finding.language == SupportedLanguage.PYTHON
+        assert finding.algorithm == exp["algorithm"]
+        assert finding.api_or_library == exp["api_or_library"]
+        assert finding.operation.value == exp["operation"]
+        assert finding.risk_class.value == exp["risk_class"]
+        assert finding.confidence.value == exp["confidence"]
+        assert finding.confidence == Confidence.CONFIRMED
+        assert finding.evidence == exp["evidence"]
+        assert finding.explanation == exp["explanation"]
+        assert finding.remediation == exp["remediation"]
+
+
+def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():
+    """
+    End-to-end verification of all 32 golden expected findings across all files
+    in sample_repos/python_crypto/.
+    """
+    with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
+        all_expected = json.load(f)
+
+    assert len(all_expected) == 32
+
+    adapter = PythonLanguageAdapter()
+    all_extracted: list = []
+    for file_path in sorted(SAMPLE_REPOS_DIR.glob("*.py")):
+        findings = adapter.extract_crypto_operations(file_path)
+        all_extracted.extend(findings)
+
+    # Must find exactly 32 findings total (traps_no_findings.py produces 0)
+    assert len(all_extracted) == 32
+
+    # Map extracted findings by (file_name, line_number)
+    extracted_map = {(f.file_path, f.line_number): f for f in all_extracted}
+    assert len(extracted_map) == 32
+
+    for exp in all_expected:
+        key = (exp["file"], exp["line"])
+        assert key in extracted_map, f"Missing finding for {key}"
+        finding = extracted_map[key]
+
+        assert finding.file_path == exp["file"]
+        assert finding.line_number == exp["line"]
+        assert finding.algorithm == exp["algorithm"]
+        assert finding.api_or_library == exp["api_or_library"]
+        assert finding.operation.value == exp["operation"]
+        assert finding.risk_class.value == exp["risk_class"]
+        assert finding.confidence.value == exp["confidence"]
+        assert finding.evidence == exp["evidence"]
+        assert finding.explanation == exp["explanation"]
+        assert finding.remediation == exp["remediation"]
+
+
+def test_python_adapter_ssl_extended_configs(tmp_path: Path):
+    """Verify ssl minimum_version and verify_mode CERT_NONE detection."""
+    code = """
+import ssl
+
+def setup_insecure_ssl():
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+"""
+    test_file = tmp_path / "ssl_cfg.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 2
+    by_algo = {f.algorithm: f for f in findings}
+
+    assert "TLSv1" in by_algo
+    assert by_algo["TLSv1"].operation == Operation.TLS_CONFIG
+    assert by_algo["TLSv1"].risk_class == RiskClass.CLASSICAL_WEAK
+    assert by_algo["TLSv1"].confidence == Confidence.CONFIRMED
+
+    assert "CERT_NONE" in by_algo
+    assert by_algo["CERT_NONE"].operation == Operation.TLS_CONFIG
+    assert by_algo["CERT_NONE"].risk_class == RiskClass.CLASSICAL_WEAK
+    assert by_algo["CERT_NONE"].confidence == Confidence.CONFIRMED
+
+
+def test_python_adapter_pyjwt_extended_algorithms(tmp_path: Path):
+    """Verify PyJWT with PS256 and EdDSA algorithms."""
+    code = """
+import jwt
+
+def token_ops(payload: dict, token: str, priv_key: str, pub_key: str):
+    sig = jwt.encode(payload, priv_key, algorithm="PS256")
+    claims = jwt.decode(token, pub_key, algorithms=["EdDSA"])
+    return sig, claims
+"""
+    test_file = tmp_path / "jwt_extended.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 2
+    by_algo = {f.algorithm: f for f in findings}
+
+    assert "PS256" in by_algo
+    assert by_algo["PS256"].operation == Operation.SIGN
+    assert by_algo["PS256"].risk_class == RiskClass.QUANTUM_VULNERABLE
+    assert by_algo["PS256"].confidence == Confidence.CONFIRMED
+
+    assert "EdDSA" in by_algo
+    assert by_algo["EdDSA"].operation == Operation.VERIFY
+    assert by_algo["EdDSA"].risk_class == RiskClass.QUANTUM_VULNERABLE
+    assert by_algo["EdDSA"].confidence == Confidence.CONFIRMED
+
+
+def test_python_adapter_pycryptodome_ecc_dsa_and_hashes(tmp_path: Path):
+    """Verify PyCryptodome ECC, DSA, and Hash modules."""
+    code = """
+from Crypto.PublicKey import ECC, DSA
+from Crypto.Hash import MD5, SHA1
+
+def gen_ecc():
+    return ECC.generate(curve='P-256')
+
+def gen_dsa():
+    return DSA.generate(2048)
+
+def hash_data(data: bytes):
+    h1 = MD5.new(data)
+    h2 = SHA1.new(data)
+    return h1, h2
+"""
+    test_file = tmp_path / "pycryptodome_ext.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 4
+    by_algo = {f.algorithm: f for f in findings}
+
+    assert "ECC" in by_algo
+    assert by_algo["ECC"].operation == Operation.KEYGEN
+    assert by_algo["ECC"].risk_class == RiskClass.QUANTUM_VULNERABLE
+    assert by_algo["ECC"].confidence == Confidence.CONFIRMED
+    assert by_algo["ECC"].parameters == {"curve": "P-256"}
+
+    assert "DSA" in by_algo
+    assert by_algo["DSA"].operation == Operation.KEYGEN
+    assert by_algo["DSA"].risk_class == RiskClass.QUANTUM_VULNERABLE
+    assert by_algo["DSA"].confidence == Confidence.CONFIRMED
+
+    assert "MD5" in by_algo
+    assert by_algo["MD5"].operation == Operation.HASH
+    assert by_algo["MD5"].risk_class == RiskClass.CLASSICAL_WEAK
+
+    assert "SHA-1" in by_algo
+    assert by_algo["SHA-1"].operation == Operation.HASH
+    assert by_algo["SHA-1"].risk_class == RiskClass.CLASSICAL_WEAK
+
+

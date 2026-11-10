@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import StrEnum
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +48,7 @@ class Operation(StrEnum):
     DECRYPT = "decrypt"
     HASH = "hash"
     TLS_CONFIG = "tls-config"
+    DEPENDENCY = "dependency"
 
 
 class FindingBase(BaseModel):
@@ -61,6 +63,10 @@ class FindingBase(BaseModel):
     evidence: str = Field(min_length=1, description="Exact non-empty code snippet extracted from source")
     remediation: str = Field(min_length=1)
     confidence: Confidence = Confidence.UNKNOWN
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Extracted parameters such as key_size, curve, etc.",
+    )
 
 
 class FindingCreate(FindingBase):
