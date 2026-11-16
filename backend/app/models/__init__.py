@@ -32,13 +32,23 @@ from app.models.scan import (
     ScanCreate,
     ScanStatus,
 )
-from app.models.stats import StatsResponse
+from app.models.stats import (
+    AlgorithmCount,
+    FindingsOverTimePoint,
+    LanguageCount,
+    RiskClassCount,
+    ScanFindingCount,
+    StatsResponse,
+)
 
 __all__ = [
+    "AlgorithmCount",
     "Confidence",
     "FIPSStandard",
     "Finding",
     "FindingCreate",
+    "FindingsOverTimePoint",
+    "LanguageCount",
     "MigrationPlan",
     "MigrationPlanCreate",
     "Operation",
@@ -51,8 +61,10 @@ __all__ = [
     "Recommendation",
     "RecommendationCreate",
     "RiskClass",
+    "RiskClassCount",
     "Scan",
     "ScanCreate",
+    "ScanFindingCount",
     "ScanStatus",
     "StatsResponse",
     "SupportedLanguage",

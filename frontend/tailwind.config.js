@@ -51,6 +51,18 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        "quantum-vulnerable": {
+          DEFAULT: "hsl(var(--quantum-vulnerable))",
+          foreground: "hsl(var(--quantum-vulnerable-foreground))",
+        },
+        "classical-weak": {
+          DEFAULT: "hsl(var(--classical-weak))",
+          foreground: "hsl(var(--classical-weak-foreground))",
+        },
+        informational: {
+          DEFAULT: "hsl(var(--informational))",
+          foreground: "hsl(var(--informational-foreground))",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",

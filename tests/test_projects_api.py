@@ -87,6 +87,11 @@ def test_stats_empty_database_returns_zeros(client: TestClient):
         "scans": 0,
         "findings": 0,
         "quantum_vulnerable": 0,
+        "findings_by_risk_class": [],
+        "findings_by_language": [],
+        "findings_by_algorithm": [],
+        "findings_per_scan": [],
+        "findings_over_time": [],
     }
 
 
@@ -163,12 +168,26 @@ async def test_stats_with_data_counts(client: TestClient, db_session):
     # Query stats API
     response = client.get("/api/v1/stats")
     assert response.status_code == 200
-    assert response.json() == {
-        "projects": 2,
-        "scans": 1,
-        "findings": 3,
-        "quantum_vulnerable": 2,
-    }
+    data = response.json()
+    assert data["projects"] == 2
+    assert data["scans"] == 1
+    assert data["findings"] == 3
+    assert data["quantum_vulnerable"] == 2
+    assert data["findings_by_risk_class"] == [
+        {"risk_class": "quantum_vulnerable", "count": 2},
+        {"risk_class": "classical_weak", "count": 1},
+    ]
+    assert data["findings_by_language"] == [{"language": "python", "count": 3}]
+    assert data["findings_by_algorithm"] == [
+        {"algorithm": "ECDH", "count": 1},
+        {"algorithm": "MD5", "count": 1},
+        {"algorithm": "RSA", "count": 1},
+    ]
+    assert len(data["findings_per_scan"]) == 1
+    assert data["findings_per_scan"][0]["count"] == 3
+    assert data["findings_per_scan"][0]["project_name"] == "Project Alpha"
+    assert len(data["findings_over_time"]) == 1
+    assert data["findings_over_time"][0]["count"] == 3
 
 
 @pytest.mark.asyncio

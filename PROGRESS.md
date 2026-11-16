@@ -157,10 +157,100 @@
   - Traps tested: look-alikes (`cryptography-fake`, `rsa-tools`), comment lines, inline comments, outside `-r` includes, uppercase names, extras, and markers.
   - 8 new unit tests in `tests/test_dependencies.py`, 143 tests passing project-wide.
 
+- **Step 8 — Hardened Safe ZIP Extraction (`backend/app/scanner/safe_extract.py`)**:
+  - Implemented defense-in-depth secure ZIP archive extraction before any repository upload endpoint (per `Agents.md` untrusted repo security rules):
+    - Path traversal protection: rejects `../`, `./`, absolute paths (`/`), drive letters (`C:/`), and backslash tricks (`..\`).
+    - Link & special file protection: rejects symlinks, hardlinks, FIFOs, sockets, and character/block device nodes via Unix external attribute mode inspection.
+    - Collision protection: rejects duplicate entry names and case-colliding entries (`file.txt` vs `FILE.TXT`).
+    - Reserved Windows device names: rejects `CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, `CONIN$`, `CONOUT$`.
+    - Resource & zip bomb limits: enforces configurable limits on archive size, individual file size, total uncompressed size, entry count, and compression ratio.
+    - In-flight streaming protection: enforces byte counting during streaming decompression to guard against forged header sizes.
+    - Fresh temporary directory isolation: extracts exclusively to a fresh temp directory, completely removing the directory on any failure or context exit.
+    - Zero execution: strictly static extraction, never executes any extracted file.
+  - 17 unit tests in `tests/test_safe_extract.py` with in-memory generated malicious archives covering every single security rule.
+  - 160 unit tests passing project-wide.
+
+- **Step 9 — Scanner Execution Pipeline (`backend/app/scanner/service.py`)**:
+  - Implemented `ScannerService` and `scan_project_archive` orchestrating the full analysis pipeline:
+    - Verifies project existence in database.
+    - Manages scan status lifecycle: `pending` -> `running` -> `completed` / `failed` with error messages and UTC timestamps.
+    - Safe extraction of uploaded archives into isolated temporary directories (`safe_extract_zip`).
+    - Safe directory traversal with depth, file size, and file count limits (`walk_directory`).
+    - Language detection by file extension (`detect_language`).
+    - AST analysis dispatch via registered language adapters (`PythonLanguageAdapter`).
+    - Static dependency manifest analysis (`analyze_python_dependencies`).
+    - Database persistence of `ScanTable` (status, scanner_version, languages, timestamps, error) and all `FindingTable` records (file_path, line_number, language, algorithm, api_or_library, operation, risk_class, explanation, evidence, remediation, confidence, parameters).
+    - Guaranteed cleanup: deletes the temporary extraction directory at the end, even on errors.
+    - Strictly static analysis: never executes or imports scanned repository code.
+  - End-to-end benchmark in `tests/test_scanner_service.py` scanning `sample_repos/python_crypto`:
+    - Expected Findings: 32
+    - Extracted Findings: 32
+    - Matched (True Positives): 32
+    - Missed (False Negatives): 0
+    - Extra (False Positives): 0
+    - Precision: 1.0000 (100.0%)
+    - Recall: 1.0000 (100.0%)
+  - 164 unit/integration tests passing project-wide.
+
+- **Step 10 — Scan Execution & Findings Query API Endpoints (`backend/app/api/v1/scans.py`, `backend/app/api/v1/findings.py`)**:
+  - Created upload and scan execution endpoints:
+    - `POST /api/v1/projects/{project_id}/scans`: accepts multipart ZIP upload via standard library `email.message_from_bytes(..., policy=default)` without extra dependencies (`python-multipart`).
+    - Strict validation: verifies project existence (404), multipart content-type header (400), `.zip` extension (400), content integrity via `zipfile.is_zipfile` (400), empty archive (400), and max archive size limit of 50 MB (413 Payload Too Large).
+    - Eager loading of findings (`selectinload(ScanTable.findings)`) to ensure greenlet-safe Pydantic model serialization.
+    - `GET /api/v1/scans/{scan_id}`: retrieves scan details with eager-loaded findings list (404 if not found).
+    - `GET /api/v1/projects/{project_id}/scans`: lists all scans belonging to a project ordered by `created_at` descending.
+  - Created findings query endpoint:
+    - `GET /api/v1/findings`: lists findings across scans with flexible filtering:
+      - `project` / `project_id`: filters findings by project via scan join.
+      - `scan` / `scan_id`: filters findings by specific scan ID.
+      - `risk_class`: exact case-insensitive match on RiskClass enum values.
+      - `confidence`: exact case-insensitive match on Confidence enum values.
+      - `algorithm`: case-insensitive substring search.
+      - `file`: case-insensitive file path substring search.
+      - Pagination: `limit` (default 50, max 200) and `offset` (default 0).
+      - Deterministic sorting by `file_path asc, line_number asc, created_at desc`.
+  - Registered scan and finding routers in `backend/app/api/v1/router.py`.
+  - 12 comprehensive integration tests in `tests/test_scans_and_findings_api.py` covering:
+    - Multipart zip upload happy path and finding generation.
+    - Get scan by ID and 404 handling.
+    - List project scans and 404 handling.
+    - Invalid file extension (.tar.gz) 400 rejection.
+    - Corrupted/non-zip file content 400 rejection.
+    - Empty file 400 rejection.
+    - Archive size limit (50 MB / 413) rejection.
+    - Non-multipart content type 400 rejection.
+    - Unknown project upload 404 rejection.
+    - Filter combinations: risk_class, confidence, algorithm, file, project, scan, and offset/limit pagination.
+  - 176 unit/integration tests passing project-wide.
+
+- **Step 11 — Stats Aggregates Extension (`backend/app/api/v1/stats.py`, `backend/app/models/stats.py`)**:
+  - Extended `StatsResponse` and `GET /api/v1/stats` with real database aggregate queries (zeros and empty lists `[]` when empty; no fake stats):
+    - `findings_by_risk_class`: finding counts grouped by `risk_class` (`RiskClassCount[]`).
+    - `findings_by_language`: finding counts grouped by `language` (`LanguageCount[]`).
+    - `findings_by_algorithm`: top 10 algorithms ordered by count descending then algorithm name ascending (`AlgorithmCount[]`).
+    - `findings_per_scan`: per-scan counts ordered chronologically via `LEFT OUTER JOIN`, including scans with 0 findings (`ScanFindingCount[]`).
+    - `findings_over_time`: daily UTC `YYYY-MM-DD` buckets ordered chronologically with SQLite/PostgreSQL dialect-aware date bucketing (`FindingsOverTimePoint[]`).
+  - Exported aggregate models in `backend/app/models/__init__.py`.
+  - Updated stats assertions in `tests/test_projects_api.py` and added 6 integration tests in `tests/test_stats_api.py` covering empty state, zero-finding scans, multi-dimension aggregates, top-10 algorithm cap + tie-breaking, cascade deletes, and live zip scan upload integration.
+  - 182 unit/integration tests passing project-wide.
+
+- **Step 12 — Repository Scanner Page (`frontend/src/pages/Scanner.tsx`, `frontend/src/lib/api.ts`)**:
+  - Updated unified API client (`frontend/src/lib/api.ts`):
+    - Handled `FormData` uploads in `request()` without injecting `Content-Type: application/json` so browser multipart boundaries are preserved.
+    - Added strongly typed `Scan`, `Finding`, `ScanStatus`, `RiskClass`, `Confidence`, `Operation`, and `SupportedLanguage` definitions matching backend schemas.
+    - Added `api.getProjectScans`, `api.getScan`, and `api.uploadProjectScan`.
+  - Extended Tailwind theme mapping (`frontend/tailwind.config.js`) to expose existing `globals.css` CSS variables (`quantum-vulnerable`, `classical-weak`, `informational`) with zero hardcoded hex colors.
+  - Added pure React shadcn/ui `Table` component (`frontend/src/components/ui/table.tsx`) without adding external dependencies.
+  - Implemented [`ScannerPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/Scanner.tsx):
+    - Project selector backed by `GET /api/v1/projects`, with skeleton loading, retryable error banner, and empty state linking to `/projects`.
+    - Drag-and-drop and file picker `.zip` uploader with client-side validation (`.zip` suffix, non-empty check, 50 MB size limit) and upload progress state.
+    - Real-time scan status card, detected language badges, risk summary tiles (`Total Findings`, `Quantum Vulnerable`, `Classically Weak`, `Files Affected`), primitive breakdown pills, findings preview table (`Location`, `Algorithm`, `Operation`, `Risk Class`, `Confidence`, `Evidence`), and selectable scan history per project via `GET /api/v1/projects/{id}/scans`.
+    - Zero fake data, zero `"safe"`/`"secure"` labels, theme tokens only, 0 TypeScript/Vite build errors, and 0 `oxlint` warnings on modified files.
+
 ---
 
 ## Current Step
-**Phase 2: Step 7 completed (Python Dependency Analysis with static manifest parsers, PEP 503 normalization, and synthetic fixtures)**
+**Phase 2: Step 12 completed (Repository Scanner Page Integration)**
 
 ---
 
@@ -170,7 +260,7 @@
    - All automated unit/integration tests run against in-memory SQLite with `aiosqlite`.
    - Production PostgreSQL driver (`asyncpg`) and schema definitions are ready for Docker deployment once Docker is available.
 2. **Scanner Engine Scope & Limitations**:
-   - Python code adapter (`ast`) and dependency parser (`tomllib` / `ast` / static text parsing) are complete.
+   - Python code adapter (`ast`), dependency parser (`tomllib` / `ast` / static text parsing), safe ZIP extraction pipeline, ScannerService pipeline, Scan/Findings/Stats API endpoints, and the Repository Scanner UI page are complete.
    - Dynamic requirements (e.g. `install_requires=parse_requirements()`) emit `ScanWarning` without guessing.
    - Detailed AST limitations documented in `docs/scanner-limitations.md`.
    - Additional language adapters (Java, JavaScript, TypeScript) deferred to subsequent Phase 2 milestones.
@@ -181,4 +271,4 @@
 ---
 
 ## Next Step
-**Phase 2: Repository Scanner Pipeline / Scanner Service**: Connect safe directory walker (`walker.py`), language detection (`language.py`), and registered language adapters (`AdapterRegistry` / `PythonLanguageAdapter`) into a unified scanning service with persistent scan execution (`POST /api/v1/projects/{id}/scans`).
+**Phase 2: Step 13 — Frontend Dashboard Charts & Crypto Inventory Integration**: Connect `Dashboard.tsx` chart cards to live `GET /api/v1/stats` aggregates and wire `Inventory.tsx` to `GET /api/v1/findings`.

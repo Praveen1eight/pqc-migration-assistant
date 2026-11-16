@@ -9,6 +9,7 @@ from app.scanner.catalog import (
     normalize_algorithm_name,
 )
 from app.scanner.language import detect_language
+from app.scanner.service import SCANNER_VERSION, ScannerService, scan_project_archive
 from app.scanner.walker import WalkerLimits, collect_files, walk_directory
 
 __all__ = [
@@ -16,6 +17,8 @@ __all__ = [
     "ALGORITHM_CATALOG",
     "CatalogEntry",
     "LanguageAdapter",
+    "SCANNER_VERSION",
+    "ScannerService",
     "WalkerLimits",
     "classify_algorithm",
     "collect_files",
@@ -24,5 +27,6 @@ __all__ = [
     "get_catalog_entry",
     "get_supported_operations",
     "normalize_algorithm_name",
+    "scan_project_archive",
     "walk_directory",
 ]
