@@ -247,10 +247,20 @@
     - Real-time scan status card, detected language badges, risk summary tiles (`Total Findings`, `Quantum Vulnerable`, `Classically Weak`, `Files Affected`), primitive breakdown pills, findings preview table (`Location`, `Algorithm`, `Operation`, `Risk Class`, `Confidence`, `Evidence`), and selectable scan history per project via `GET /api/v1/projects/{id}/scans`.
     - Zero fake data, zero `"safe"`/`"secure"` labels, theme tokens only, 0 TypeScript/Vite build errors, and 0 `oxlint` warnings on modified files.
 
+- **Step 13 — Standalone CLI Demo Scanner Script (`scripts/demo_scan.py`)**:
+  - Implemented standalone CLI scanner script [`scripts/demo_scan.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/scripts/demo_scan.py):
+    - Takes a directory path argument (defaults to `sample_repos/python_crypto`).
+    - Statically traverses directory files safely using `walk_directory`.
+    - Detects Python source files and extracts cryptographic operations via `PythonLanguageAdapter` AST visitor without executing scanned code.
+    - Statically parses repository dependency manifests via `analyze_dependencies`.
+    - Formats findings in a clean ASCII grid table (`File`, `Line`, `Algorithm`, `Risk Class`, `Confidence`, `Evidence`).
+    - Prints summary counts grouped by risk class and total findings.
+  - Added run command instructions to [`README.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/README.md).
+
 ---
 
 ## Current Step
-**Phase 2: Step 12 completed (Repository Scanner Page Integration)**
+**Phase 2: Step 13 completed (CLI Demo Scanner Script)**
 
 ---
 
@@ -260,7 +270,7 @@
    - All automated unit/integration tests run against in-memory SQLite with `aiosqlite`.
    - Production PostgreSQL driver (`asyncpg`) and schema definitions are ready for Docker deployment once Docker is available.
 2. **Scanner Engine Scope & Limitations**:
-   - Python code adapter (`ast`), dependency parser (`tomllib` / `ast` / static text parsing), safe ZIP extraction pipeline, ScannerService pipeline, Scan/Findings/Stats API endpoints, and the Repository Scanner UI page are complete.
+   - Python code adapter (`ast`), dependency parser (`tomllib` / `ast` / static text parsing), safe ZIP extraction pipeline, ScannerService pipeline, Scan/Findings/Stats API endpoints, Repository Scanner UI page, and CLI demo scanner script are complete.
    - Dynamic requirements (e.g. `install_requires=parse_requirements()`) emit `ScanWarning` without guessing.
    - Detailed AST limitations documented in `docs/scanner-limitations.md`.
    - Additional language adapters (Java, JavaScript, TypeScript) deferred to subsequent Phase 2 milestones.
@@ -271,4 +281,4 @@
 ---
 
 ## Next Step
-**Phase 2: Step 13 — Frontend Dashboard Charts & Crypto Inventory Integration**: Connect `Dashboard.tsx` chart cards to live `GET /api/v1/stats` aggregates and wire `Inventory.tsx` to `GET /api/v1/findings`.
+**Phase 2: Step 14 — Frontend Dashboard Charts & Crypto Inventory Integration**: Connect `Dashboard.tsx` chart cards to live `GET /api/v1/stats` aggregates and wire `Inventory.tsx` to `GET /api/v1/findings`.

@@ -64,6 +64,19 @@ cd backend
 ```
 Interactive API docs are available at `http://localhost:8000/api/docs`.
 
+### Running the CLI Demo Scanner
+
+Run static analysis directly on any directory without starting the server:
+
+```powershell
+.\backend\.venv\Scripts\python scripts/demo_scan.py sample_repos/python_crypto
+```
+
+Or pass any folder path to scan:
+```powershell
+.\backend\.venv\Scripts\python scripts/demo_scan.py <path_to_folder>
+```
+
 ---
 
 ## Known Limitations

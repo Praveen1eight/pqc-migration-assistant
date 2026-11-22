@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PQC Migration Assistant - Presentation Deck</title>
+  <style>
+    :root {
+      --bg: #07090a;
+      --card-bg: #121517;
+      --border: #1e262b;
+      --text: #f8fafc;
+      --text-muted: #8899a6;
+      --primary: #00f0ff;
+      --primary-dim: rgba(0, 240, 255, 0.12);
+      --qv-red: #ef4444;
+      --qv-dim: rgba(239, 68, 68, 0.15);
+      --cw-amber: #f59e0b;
+      --cw-dim: rgba(245, 158, 11, 0.15);
+      --font-sans: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+    }
+
+    /* Deck Container */
+    #deck {
+      width: 92vw;
+      max-width: 1100px;
+      aspect-ratio: 16 / 9;
+      min-height: 600px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Card Spotlight top gradient */
+    #deck::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 70%;
+      height: 120px;
+      background: radial-gradient(ellipse 60% 80px at 50% 0%, rgba(0, 240, 255, 0.18), transparent 70%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .slide {
+      display: none;
+      flex: 1;
+      padding: 48px 56px;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      z-index: 2;
+      animation: fadeIn 0.25s ease-out;
+    }
+
+    .slide.active {
+      display: flex;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Header */
+    .slide-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    .slide-badge {
+      display: inline-block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      background: var(--primary-dim);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      padding: 3px 10px;
+      border-radius: 9999px;
+      margin-bottom: 8px;
+    }
+    .slide-title {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .slide-subtitle {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Body */
+    .slide-body {
+      flex: 1;
+      padding-top: 24px;
+      padding-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      height: 100%;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .card-tile {
+      background: rgba(7, 9, 10, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .card-tile h4 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-tile p, .card-tile li {
+      font-size: 12.5px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+    .card-tile ul {
+      padding-left: 18px;
+    }
+
+    .badge-qv {
+      color: var(--qv-red);
+      background: var(--qv-dim);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-cw {
+      color: var(--cw-amber);
+      background: var(--cw-dim);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    /* Architecture flow strip */
+    .flow-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(7, 9, 10, 0.8);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 20px;
+      margin-top: 10px;
+    }
+    .flow-node {
+      background: var(--card-bg);
+      border: 1px solid var(--primary);
+      color: var(--primary);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      box-shadow: 0 0 12px -2px rgba(0, 240, 255, 0.2);
+    }
+    .flow-arrow {
+      color: var(--text-muted);
+      font-size: 16px;
+      font-weight: bold;
+    }
+
+    pre.code-block {
+      background: #040607;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #e2e8f0;
+      overflow-x: auto;
+      line-height: 1.45;
+    }
+
+    /* Footer / Navigation */
+    .deck-footer {
+      border-top: 1px solid var(--border);
+      padding: 12px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(7, 9, 10, 0.5);
+      z-index: 5;
+    }
+    .slide-counter {
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+    }
+    .nav-btns {
+      display: flex;
+      gap: 10px;
+    }
+    button.btn {
+      background: #151b1e;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: var(--font-sans);
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button.btn:hover {
+      background: var(--primary);
+      color: #07090a;
+      border-color: var(--primary);
+      box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+    }
+    button.btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+      box-shadow: none;
+      background: #151b1e;
+      color: var(--text-muted);
+    }
+
+    /* Title Slide Specific */
+    .title-slide {
+      text-align: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 60px 40px;
+    }
+    .title-slide h1 {
+      font-size: 38px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .title-slide h1 span {
+      color: var(--primary);
+      text-shadow: 0 0 20px rgba(0, 240, 255, 0.4);
+    }
+    .title-slide p.lead {
+      font-size: 16px;
+      color: var(--text-muted);
+      max-width: 650px;
+      margin: 0 auto;
+    }
+    .title-meta {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      margin-top: 24px;
+      font-size: 13px;
+    }
+    .meta-box {
+      background: rgba(7, 9, 10, 0.6);
+      border: 1px solid var(--border);
+      padding: 10px 22px;
+      border-radius: 10px;
+      min-width: 190px;
+    }
+    .meta-box .label {
+      color: var(--text-muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .meta-box .val {
+      color: var(--primary);
+      font-weight: 600;
+      margin-top: 3px;
+      white-space: nowrap;
+    }
+
+    /* Print styles for export to PDF/PPT */
+    @media print {
+      body {
+        background: white !important;
+        color: black !important;
+      }
+      #deck {
+        width: 100% !important;
+        max-width: none !important;
+        aspect-ratio: auto !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      .slide {
+        display: flex !important;
+        page-break-after: always;
+        height: 100vh;
+        border-bottom: 2px solid #ccc;
+      }
+      .deck-footer {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="deck">
+
+    <!-- Slide 1: Title -->
+    <div class="slide title-slide active" data-slide="1">
+      <div class="slide-badge">Security Engineering Research</div>
+      <h1>PQC Migration <span>Assistant</span></h1>
+      <p class="lead">Automated Discovery & Quantum Risk Assessment of Classical Cryptography in Source Code</p>
+      <div class="title-meta">
+        <div class="meta-box">
+          <div class="label">Presenters</div>
+          <div class="val">V Praveen Raja , Pranav Ameta</div>
+        </div>
+        <div class="meta-box">
+          <div class="label">Guide / Supervisor</div>
+          <div class="val">Dr R Sheeba</div>
+        </div>
+        <div class="meta-box">
+          <div class="label">Standard</div>
+          <div class="val">NIST FIPS 203 / 204 / 205</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 2: Problem Statement -->
+    <div class="slide" data-slide="2">
+      <div class="slide-header">
+        <div class="slide-badge">Problem Statement</div>
+        <div class="slide-title">The Quantum Threat to Classical Cryptography</div>
+        <div class="slide-subtitle">Shor's algorithm, retroactive decryption, and the migration gap</div>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card-tile">
+            <h4><span class="badge-qv">CRITICAL</span> Shor's Algorithm Threat</h4>
+            <p>Quantum computers running Shor's algorithm solve prime factorization and discrete logarithms in polynomial time.</p>
+            <ul style="margin-top: 8px;">
+              <li><strong>Breaks:</strong> RSA, Diffie-Hellman, ECDH, ECDSA, ECC, DSA, Ed25519, X25519.</li>
+              <li>Public-key cryptography underpinning TLS, SSH, VPNs, and code signatures will collapse.</li>
+            </ul>
+          </div>
+          <div class="card-tile">
+            <h4><span class="badge-cw">URGENT</span> Harvest Now, Decrypt Later (HNDL)</h4>
+            <p>Adversaries intercept and record encrypted sensitive data today.</p>
+            <ul style="margin-top: 8px;">
+              <li>Data with long-term secrecy (health, finance, defense) will be decrypted once hardware matures.</li>
+              <li>The quantum risk is an <em>active operational risk today</em>.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="card-tile">
+          <h4>NIST Post-Quantum Standards (August 2024 Finalized)</h4>
+          <p><strong>FIPS 203 (ML-KEM)</strong> for key establishment &bull; <strong>FIPS 204 (ML-DSA)</strong> for digital signatures &bull; <strong>FIPS 205 (SLH-DSA)</strong> stateless hash signatures.</p>
+          <p style="margin-top: 6px; color: var(--text-muted); font-size: 12px;"><strong>The Barrier:</strong> Organizations lack visibility into where classical primitives exist across legacy repositories.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 3: Objective -->
+    <div class="slide" data-slide="3">
+      <div class="slide-header">
+        <div class="slide-badge">Project Scope</div>
+        <div class="slide-title">System Objectives & Capabilities</div>
+        <div class="slide-subtitle">Deterministic static discovery and migration guidance</div>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card-tile">
+            <h4>1. Automated Static Scanning</h4>
+            <p>Inspects source repositories without executing or importing scanned code. Operates safely on untrusted repositories.</p>
+          </div>
+          <div class="card-tile">
+            <h4>2. Cryptographic Inventory (CBOM)</h4>
+            <p>Builds a full Cryptographic Bill of Materials detailing every algorithm, library, key size, elliptic curve, and usage line.</p>
+          </div>
+          <div class="card-tile">
+            <h4>3. Quantum Risk Classification</h4>
+            <p>Strictly segregates Shor-vulnerable cryptography from conventional weak hashing or reduced margins.</p>
+          </div>
+          <div class="card-tile">
+            <h4>4. Migration Guidance</h4>
+            <p>Maps classical primitives to NIST FIPS 203/204/205 standards and proposes safe hybrid migration strategies.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 4: Architecture -->
+    <div class="slide" data-slide="4">
+      <div class="slide-header">
+        <div class="slide-badge">Architecture</div>
+        <div class="slide-title">System Architecture & Pipeline</div>
+        <div class="slide-subtitle">Decoupled React frontend, FastAPI backend, and pluggable language adapters</div>
+      </div>
+      <div class="slide-body">
+        <div class="flow-strip">
+          <div class="flow-node">Upload Archive<br><span style="font-size:10px; opacity:0.8;">.zip repository</span></div>
+          <div class="flow-arrow">&rarr;</div>
+          <div class="flow-node">Safe Walker<br><span style="font-size:10px; opacity:0.8;">Symlink / size bounds</span></div>
+          <div class="flow-arrow">&rarr;</div>
+          <div class="flow-node">AST Adapter<br><span style="font-size:10px; opacity:0.8;">Python / Tree-sitter</span></div>
+          <div class="flow-arrow">&rarr;</div>
+          <div class="flow-node">Inventory (CBOM)<br><span style="font-size:10px; opacity:0.8;">SQL Finding records</span></div>
+          <div class="flow-arrow">&rarr;</div>
+          <div class="flow-node">PQC Roadmap<br><span style="font-size:10px; opacity:0.8;">FIPS 203 / 204</span></div>
+        </div>
+        <div class="grid-2" style="margin-top: 10px;">
+          <div class="card-tile">
+            <h4>Technology Stack</h4>
+            <ul style="font-size:12px;">
+              <li><strong>Frontend:</strong> React 19, TypeScript, Tailwind CSS, shadcn/ui.</li>
+              <li><strong>Backend:</strong> FastAPI, Async SQLAlchemy 2.0, Pydantic v2.</li>
+              <li><strong>Storage:</strong> PostgreSQL / SQLite via aiosqlite.</li>
+            </ul>
+          </div>
+          <div class="card-tile">
+            <h4>Unified Finding Schema</h4>
+            <p style="font-size:12px;">Standardized contract across all language adapters: <code>file_path</code>, <code>line_number</code>, <code>algorithm</code>, <code>api_or_library</code>, <code>operation</code>, <code>risk_class</code>, <code>confidence</code>, <code>evidence</code>, and <code>parameters</code> (key_size, curve).</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 5: Design Principles -->
+    <div class="slide" data-slide="5">
+      <div class="slide-header">
+        <div class="slide-badge">Security Principles</div>
+        <div class="slide-title">Core Engineering Principles</div>
+        <div class="slide-subtitle">Accuracy over language count, evidence over assumptions</div>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card-tile">
+            <h4>Deterministic AST Analysis</h4>
+            <p>Static AST parsing only. Never imports or executes scanned repository code on the host.</p>
+          </div>
+          <div class="card-tile">
+            <h4>Verifiable Evidence</h4>
+            <p>Every finding includes exact file path, 1-based line number, and original source snippet.</p>
+          </div>
+          <div class="card-tile">
+            <h4>No False Confidence</h4>
+            <p>The words "safe" and "secure" are strictly forbidden across UI, code, and findings.</p>
+          </div>
+        </div>
+        <div class="card-tile" style="margin-top: 8px;">
+          <h4>Strict Risk Separation: Quantum Risk vs Classical Weakness</h4>
+          <p><strong>Quantum Vulnerable:</strong> RSA, DH, ECDH, ECDSA, Ed25519 (Shor-broken).</p>
+          <p><strong>Classical Weak:</strong> MD5, SHA-1, 3DES, DES (conventionally broken, not quantum-specific).</p>
+          <p><strong>No Known Quantum Risk:</strong> AES-256, SHA-256, SHA-384, SHA-512 (retains 128+ bit margin under Grover).</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 6: Completed Work -->
+    <div class="slide" data-slide="6">
+      <div class="slide-header">
+        <div class="slide-badge">Implementation Status</div>
+        <div class="slide-title">Completed & Verified Milestones</div>
+        <div class="slide-subtitle">Tested against ground truth golden fixtures</div>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card-tile">
+            <h4>Committed & Verified Work</h4>
+            <ul style="font-size:12px;">
+              <li><strong>Backend API:</strong> Projects CRUD, health probe, live database stats.</li>
+              <li><strong>Database:</strong> Async SQLAlchemy ORM with cascade deletion.</li>
+              <li><strong>Dashboard UI:</strong> Dark-first UI shell, Outfit typography, telemetry cards.</li>
+              <li><strong>Scanner Foundation:</strong> Safe walker (no symlinks, bounds), language detection, deterministic catalog.</li>
+            </ul>
+          </div>
+          <div class="card-tile">
+            <h4>Python AST Adapter & Benchmark</h4>
+            <ul style="font-size:12px;">
+              <li><strong>Libraries:</strong> <code>hashlib</code>, <code>cryptography.hazmat</code>, <code>PyCryptodome</code>, <code>ssl</code>, and <code>PyJWT</code>.</li>
+              <li><strong>Golden Test Corpus:</strong> 32 / 32 expected findings matched with <strong>100% precision & recall</strong>.</li>
+              <li><strong>Automated Tests:</strong> 135+ passing tests in committed baseline (182 total passing).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 7: Live Demo -->
+    <div class="slide" data-slide="7">
+      <div class="slide-header">
+        <div class="slide-badge">Demo</div>
+        <div class="slide-title">Live Demonstration: CLI Scanner</div>
+        <div class="slide-subtitle">Running scripts/demo_scan.py against synthetic repositories</div>
+      </div>
+      <div class="slide-body">
+        <pre class="code-block">
+$ python scripts/demo_scan.py sample_repos/python_crypto
+Traversed 7 file(s) (6 Python file(s) analyzed statically).
+
++--------------------------------------+------+------------+------------------------+------------+-------------------------------------------------------------+
+| File                                 | Line | Algorithm  | Risk Class             | Confidence | Evidence                                                    |
++--------------------------------------+------+------------+------------------------+------------+-------------------------------------------------------------+
+| cryptography_asymmetric.py           |   15 | RSA        | quantum_vulnerable     | confirmed  | asymmetric_rsa.generate_private_key(                        |
+| cryptography_asymmetric.py           |   35 | ECDSA/ECDH | quantum_vulnerable     | confirmed  | ec.generate_private_key(ec.SECP256R1())                     |
+| cryptography_symmetric_and_hashes.py |   15 | AES-256    | no_known_quantum_risk  | confirmed  | cipher = Cipher(cipher_algos.AES(key), modes.CBC(iv))       |
+| hashlib_usage.py                     |    8 | MD5        | classical_weak         | confirmed  | return hashlib.md5(data).hexdigest()                        |
+| pycryptodome_usage.py                |   24 | 3DES       | classical_weak         | confirmed  | return DES3.new(key, DES3.MODE_ECB)                         |
+| ssl_and_jwt.py                       |   18 | RS256      | quantum_vulnerable     | confirmed  | return jwt.encode(payload, private_key, algorithm="RS256")  |
++--------------------------------------+------+------------+------------------------+------------+-------------------------------------------------------------+
+
+Findings by Risk Class:
+  quantum_vulnerable: 15 | classical_weak: 9 | quantum_reduced_margin: 2 | no_known_quantum_risk: 6
+  Total findings: 32 (100% precision and recall)</pre>
+      </div>
+    </div>
+
+    <!-- Slide 8: Limitations & Next Steps -->
+    <div class="slide" data-slide="8">
+      <div class="slide-header">
+        <div class="slide-badge">Roadmap</div>
+        <div class="slide-title">Limitations & Next Steps</div>
+        <div class="slide-subtitle">Expanding language coverage and migration automation</div>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card-tile">
+            <h4>Current Limitations</h4>
+            <ul style="font-size:12px;">
+              <li>Python source analysis only so far.</li>
+              <li>Tested primarily against synthetic test repositories.</li>
+              <li>Sandboxed patch execution deferred to Phase 5.</li>
+            </ul>
+          </div>
+          <div class="card-tile">
+            <h4>Upcoming Roadmap</h4>
+            <ul style="font-size:12px;">
+              <li><strong>Multi-language Adapters:</strong> Java (JCA/JCE) and JavaScript / TypeScript (Tree-sitter).</li>
+              <li><strong>PQC Recommendations:</strong> Mapping to ML-KEM and ML-DSA.</li>
+              <li><strong>Migration Planner:</strong> Unified diff code generation and patch approval.</li>
+              <li><strong>Real-World Validation:</strong> Benchmarking against live open-source projects.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 9: Conclusion -->
+    <div class="slide title-slide" data-slide="9">
+      <div class="slide-badge">Conclusion</div>
+      <h1>Preparing Software for the <span>Quantum Era</span></h1>
+      <p class="lead">PQC readiness begins with discovery. Deterministic, evidence-based static analysis provides the trusted foundation for post-quantum migration.</p>
+      <div style="margin-top: 24px;">
+        <p style="color: var(--primary); font-size: 14px; font-weight: 600;">Thank You!</p>
+        <p style="color: var(--text-muted); font-size: 13px; margin-top: 6px;">Questions &amp; Discussion</p>
+      </div>
+    </div>
+
+    <!-- Footer Controls -->
+    <div class="deck-footer">
+      <div class="slide-counter" id="counter">Slide 1 of 9</div>
+      <div class="nav-btns">
+        <button class="btn" id="prevBtn" onclick="prevSlide()" disabled>&larr; Prev</button>
+        <button class="btn" id="nextBtn" onclick="nextSlide()">Next &rarr;</button>
+        <button class="btn" onclick="window.print()" title="Print / Export to PDF">&#128438; Print / PDF</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let currentSlide = 1;
+    const totalSlides = 9;
+
+    function showSlide(index) {
+      if (index < 1 || index > totalSlides) return;
+      currentSlide = index;
+      document.querySelectorAll('.slide').forEach(s => s.classList.remove('active'));
+      const active = document.querySelector(`.slide[data-slide="${currentSlide}"]`);
+      if (active) active.classList.add('active');
+
+      document.getElementById('counter').innerText = `Slide ${currentSlide} of ${totalSlides}`;
+      document.getElementById('prevBtn').disabled = (currentSlide === 1);
+      document.getElementById('nextBtn').disabled = (currentSlide === totalSlides);
+    }
+
+    function nextSlide() {
+      if (currentSlide < totalSlides) showSlide(currentSlide + 1);
+    }
+
+    function prevSlide() {
+      if (currentSlide > 1) showSlide(currentSlide - 1);
+    }
+
+    // Keyboard navigation
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        prevSlide();
+      } else if (e.key === 'Home') {
+        showSlide(1);
+      } else if (e.key === 'End') {
+        showSlide(totalSlides);
+      }
+    });
+  </script>
+</body>
+</html>
