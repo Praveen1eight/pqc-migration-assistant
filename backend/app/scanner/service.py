@@ -85,6 +85,7 @@ class ScannerService:
                 source_path=source_name,
                 scanner_version=self.scanner_version,
                 languages=[],
+                warnings=[],
                 started_at=None,
                 completed_at=None,
                 error=None,
@@ -126,8 +127,12 @@ class ScannerService:
                     extracted_findings.extend(file_findings)
 
             # 6. Static dependency analysis across manifests in repository
-            dep_findings, _ = analyze_python_dependencies(temp_dir, relative_to=temp_dir)
+            dep_findings, dep_warnings = analyze_python_dependencies(temp_dir, relative_to=temp_dir)
             extracted_findings.extend(dep_findings)
+            formatted_warnings: list[str] = [
+                f"{w.file_path}: {w.message}" if w.line_number is None else f"{w.file_path}:{w.line_number}: {w.message}"
+                for w in dep_warnings
+            ]
 
             # 7. Persist findings to database
             finding_records: list[FindingTable] = []
@@ -156,6 +161,7 @@ class ScannerService:
             # 8. Mark scan as completed
             scan.status = ScanStatus.COMPLETED.value
             scan.languages = sorted(detected_languages)
+            scan.warnings = formatted_warnings
             scan.completed_at = datetime.now(timezone.utc)
             scan.error = None
 

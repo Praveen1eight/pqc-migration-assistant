@@ -777,9 +777,9 @@ class PythonASTVisitor(ast.NodeVisitor):
                         api_or_library="ssl",
                         operation=Operation.TLS_CONFIG,
                         risk_class=RiskClass.CLASSICAL_WEAK,
-                        explanation="ssl.PROTOCOL_SSLv23 references deprecated legacy SSL protocol constant.",
+                        explanation="deprecated alias of PROTOCOL_TLS, negotiates the best available version",
                         remediation="Use ssl.create_default_context() with modern TLS configurations.",
-                        confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                        confidence=Confidence.POTENTIAL,
                     )
                     return True
                 if "PROTOCOL_TLSv1_1" in arg_str:

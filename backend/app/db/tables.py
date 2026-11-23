@@ -59,6 +59,7 @@ class ScanTable(Base):
     source_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     scanner_version: Mapped[str] = mapped_column(String(50), nullable=False)
     languages: Mapped[list[str]] = mapped_column(JSON().with_variant(SQLiteJSON, "sqlite"), default=list)
+    warnings: Mapped[list[str]] = mapped_column(JSON().with_variant(SQLiteJSON, "sqlite"), default=list)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

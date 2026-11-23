@@ -39,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useToast } from "@/components/ui/use-toast"
 import {
   api,
   type Finding,
@@ -119,14 +120,15 @@ function formatDuration(
 }
 
 function validateZipFile(file: File): string | null {
-  if (!file.name.toLowerCase().endsWith(".zip")) {
-    return "Invalid file type. Select a .zip archive."
+  const name = file.name.toLowerCase()
+  if (!name.endsWith(".zip")) {
+    return `Invalid file extension: "${file.name}". Only .zip archives are supported.`
   }
   if (file.size === 0) {
-    return "Selected .zip archive is empty."
+    return `Selected archive "${file.name}" is empty (0 bytes).`
   }
   if (file.size > MAX_ARCHIVE_BYTES) {
-    return `Archive exceeds the ${formatBytes(MAX_ARCHIVE_BYTES)} upload limit.`
+    return `Archive "${file.name}" (${formatBytes(file.size)}) exceeds the maximum allowed size of ${formatBytes(MAX_ARCHIVE_BYTES)}.`
   }
   return null
 }
@@ -136,6 +138,7 @@ interface FindingSummary {
   quantumVulnerable: number
   classicalWeak: number
   reducedMargin: number
+  noKnownQuantumRisk: number
   filesAffected: number
   topAlgorithms: Array<{ algorithm: string; count: number }>
 }
@@ -144,6 +147,7 @@ function summarizeFindings(findings: Finding[]): FindingSummary {
   let quantumVulnerable = 0
   let classicalWeak = 0
   let reducedMargin = 0
+  let noKnownQuantumRisk = 0
   const files = new Set<string>()
   const algorithmCounts = new Map<string, number>()
 
@@ -162,6 +166,8 @@ function summarizeFindings(findings: Finding[]): FindingSummary {
         reducedMargin += 1
         break
       case "no_known_quantum_risk":
+        noKnownQuantumRisk += 1
+        break
       case "unknown":
         break
     }
@@ -177,6 +183,7 @@ function summarizeFindings(findings: Finding[]): FindingSummary {
     quantumVulnerable,
     classicalWeak,
     reducedMargin,
+    noKnownQuantumRisk,
     filesAffected: files.size,
     topAlgorithms,
   }
@@ -287,10 +294,22 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
 
         <CardContent className="space-y-5">
           {scan.status === "failed" && scan.error && (
-            <ErrorBanner message={`Scan failed: ${scan.error}`} />
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 space-y-1 text-xs text-destructive"
+            >
+              <div className="font-semibold flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 stroke-[1.5] shrink-0" />
+                <span>Archive Rejected / Scan Failed</span>
+              </div>
+              <p className="leading-relaxed pl-6 font-mono text-[11px]">
+                {scan.error}
+              </p>
+            </div>
           )}
 
-          <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {/* Counts by Risk Class */}
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-lg border border-border bg-background/60 p-3.5">
               <div className="text-xs text-muted-foreground">Total Findings</div>
               <div className="mt-1 text-2xl font-semibold text-foreground">
@@ -324,12 +343,53 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
               </div>
             </div>
             <div className="rounded-lg border border-border bg-background/60 p-3.5">
-              <div className="text-xs text-muted-foreground">Files Affected</div>
+              <div className="text-xs text-muted-foreground">Reduced Margin</div>
+              <div
+                className={cn(
+                  "mt-1 text-2xl font-semibold",
+                  summary.reducedMargin > 0
+                    ? "text-classical-weak"
+                    : "text-foreground"
+                )}
+              >
+                {summary.reducedMargin}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border bg-background/60 p-3.5 col-span-2 md:col-span-1">
+              <div className="text-xs text-muted-foreground">No Quantum Risk</div>
               <div className="mt-1 text-2xl font-semibold text-foreground">
-                {summary.filesAffected}
+                {summary.noKnownQuantumRisk}
               </div>
             </div>
           </div>
+
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <span>
+              Files affected:{" "}
+              <strong className="text-foreground">{summary.filesAffected}</strong>
+            </span>
+          </div>
+
+          {/* Warnings Section from API */}
+          {scan.warnings && scan.warnings.length > 0 ? (
+            <div className="rounded-lg border border-classical-weak/40 bg-classical-weak/10 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-classical-weak">
+                <AlertTriangle className="h-4 w-4 stroke-[1.5] shrink-0" />
+                <span>Scan Warnings ({scan.warnings.length})</span>
+              </div>
+              <ul className="space-y-1 text-xs text-muted-foreground list-disc list-inside font-mono">
+                {scan.warnings.map((warn, i) => (
+                  <li key={i} className="break-words">
+                    {warn}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="text-xs text-muted-foreground font-mono">
+              Warnings: 0 recorded
+            </div>
+          )}
 
           {summary.topAlgorithms.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -425,6 +485,7 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
 }
 
 export function ScannerPage() {
+  const { toast } = useToast()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [projects, setProjects] = useState<Project[]>([])
@@ -444,30 +505,22 @@ export function ScannerPage() {
   const [scansError, setScansError] = useState<string | null>(null)
   const [activeScan, setActiveScan] = useState<Scan | null>(null)
 
-  const fetchProjects = useCallback(
-    async (isCancelled: () => boolean = () => false) => {
-      try {
-        const data = await api.getProjects()
-        if (isCancelled()) return
-        setProjects(data)
-        setSelectedProjectId((prev) => {
-          if (prev && data.some((p) => p.id === prev)) return prev
-          return data[0]?.id ?? ""
-        })
-        setProjectsError(null)
-      } catch (err) {
-        if (isCancelled()) return
-        setProjectsError(
-          err instanceof Error ? err.message : "Failed to load projects"
-        )
-      } finally {
-        if (!isCancelled()) {
-          setProjectsLoading(false)
-        }
-      }
-    },
-    []
-  )
+  const fetchProjects = useCallback(async () => {
+    try {
+      const data = await api.getProjects()
+      setProjects(data)
+      setSelectedProjectId((prev) => {
+        if (prev && data.some((p) => p.id === prev)) return prev
+        return data[0]?.id ?? ""
+      })
+      setProjectsError(null)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load projects"
+      setProjectsError(msg)
+    } finally {
+      setProjectsLoading(false)
+    }
+  }, [])
 
   const handleRefreshProjects = useCallback(() => {
     setProjectsLoading(true)
@@ -476,11 +529,7 @@ export function ScannerPage() {
   }, [fetchProjects])
 
   const fetchScansForProject = useCallback(
-    async (
-      projectId: string,
-      preferredScanId?: string,
-      isCancelled: () => boolean = () => false
-    ) => {
+    async (projectId: string, preferredScanId?: string) => {
       if (!projectId) {
         setProjectScans([])
         setActiveScan(null)
@@ -489,7 +538,6 @@ export function ScannerPage() {
       }
       try {
         const scans = await api.getProjectScans(projectId)
-        if (isCancelled()) return
         setProjectScans(scans)
         setScansError(null)
         setActiveScan(
@@ -498,16 +546,13 @@ export function ScannerPage() {
             : scans[0] ?? null
         )
       } catch (err) {
-        if (isCancelled()) return
         setScansError(
           err instanceof Error ? err.message : "Failed to load scan history"
         )
         setProjectScans([])
         setActiveScan(null)
       } finally {
-        if (!isCancelled()) {
-          setScansLoading(false)
-        }
+        setScansLoading(false)
       }
     },
     []
@@ -527,7 +572,9 @@ export function ScannerPage() {
   useEffect(() => {
     let cancelled = false
     const run = async () => {
-      await fetchProjects(() => cancelled)
+      if (!cancelled) {
+        await fetchProjects()
+      }
     }
     void run()
     return () => {
@@ -543,7 +590,7 @@ export function ScannerPage() {
       if (selectedProjectId) {
         setScansLoading(true)
       }
-      await fetchScansForProject(selectedProjectId, undefined, () => cancelled)
+      await fetchScansForProject(selectedProjectId)
     }
     void run()
     return () => {
@@ -585,7 +632,15 @@ export function ScannerPage() {
   }
 
   const handleStartScan = async () => {
-    if (!selectedProjectId || !selectedFile || scanning) return
+    if (!selectedProjectId) {
+      setUploadError("Please select a target project before scanning.")
+      return
+    }
+    if (!selectedFile) {
+      setFileError("Please choose a .zip repository archive to upload.")
+      return
+    }
+    if (scanning) return
 
     setScanning(true)
     setUploadError(null)
@@ -598,10 +653,30 @@ export function ScannerPage() {
       }
       setActiveScan(createdScan)
       await loadProjectScans(selectedProjectId, createdScan.id)
+
+      if (createdScan.status === "failed") {
+        const errorMsg = createdScan.error || "Archive was rejected during scanning."
+        setUploadError(`Archive rejected: ${errorMsg}`)
+        toast({
+          title: "Scan Failed / Archive Rejected",
+          description: errorMsg,
+          variant: "destructive",
+        })
+      } else {
+        toast({
+          title: "Scan Completed",
+          description: `Extracted ${createdScan.findings.length} findings across ${createdScan.languages.join(", ") || "analyzed files"}.`,
+          variant: "success",
+        })
+      }
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "Failed to execute archive scan"
-      )
+      const errorMsg = err instanceof Error ? err.message : "Failed to execute archive scan"
+      setUploadError(`Archive rejected: ${errorMsg}`)
+      toast({
+        title: "Upload Rejected",
+        description: errorMsg,
+        variant: "destructive",
+      })
     } finally {
       setScanning(false)
     }

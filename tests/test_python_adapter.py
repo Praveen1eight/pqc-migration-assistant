@@ -519,10 +519,17 @@ def test_python_adapter_ssl_and_jwt_matches_expected_findings():
         assert finding.operation.value == exp["operation"]
         assert finding.risk_class.value == exp["risk_class"]
         assert finding.confidence.value == exp["confidence"]
-        assert finding.confidence == Confidence.CONFIRMED
+        assert finding.confidence == Confidence(exp["confidence"])
         assert finding.evidence == exp["evidence"]
         assert finding.explanation == exp["explanation"]
         assert finding.remediation == exp["remediation"]
+
+    # Explicit check for ssl.PROTOCOL_SSLv23 lowered to potential confidence
+    assert findings_by_line[13].confidence == Confidence.POTENTIAL
+    assert (
+        findings_by_line[13].explanation
+        == "deprecated alias of PROTOCOL_TLS, negotiates the best available version"
+    )
 
 
 def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():

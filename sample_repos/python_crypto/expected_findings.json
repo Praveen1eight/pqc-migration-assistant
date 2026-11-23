@@ -427,9 +427,9 @@
     "api_or_library": "ssl",
     "operation": "tls-config",
     "risk_class": "classical_weak",
-    "confidence": "confirmed",
+    "confidence": "potential",
     "evidence": "return ssl.SSLContext(ssl.PROTOCOL_SSLv23)",
-    "explanation": "ssl.PROTOCOL_SSLv23 references deprecated legacy SSL protocol constant.",
+    "explanation": "deprecated alias of PROTOCOL_TLS, negotiates the best available version",
     "remediation": "Use ssl.create_default_context() with modern TLS configurations.",
     "file_path": "ssl_and_jwt.py",
     "line_number": 13

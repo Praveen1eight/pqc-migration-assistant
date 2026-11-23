@@ -48,3 +48,4 @@ dashboard-screenshot.png
 backend/app/migrations/versions/__pycache__/
 docs/design-reference.*
 demo.zip
+results/

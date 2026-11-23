@@ -256,11 +256,82 @@
     - Formats findings in a clean ASCII grid table (`File`, `Line`, `Algorithm`, `Risk Class`, `Confidence`, `Evidence`).
     - Prints summary counts grouped by risk class and total findings.
   - Added run command instructions to [`README.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/README.md).
+  - Lowered `ssl.PROTOCOL_SSLv23` to confidence `potential` with explanation `"deprecated alias of PROTOCOL_TLS, negotiates the best available version"`, aligning `expected_findings.json` and adapter tests.
+
+- **Step 14 — Projects Page & Toast System (`frontend/src/pages/Projects.tsx`)**:
+  - Implemented Projects page backed by real API endpoints (`GET /api/v1/projects`, `POST /api/v1/projects`, `DELETE /api/v1/projects/{id}`):
+    - Sortable table with interactive column headers (`Name`, `Description`, `Created Date`) and visual sort direction indicators (`ArrowUpDown`, `ArrowUp`, `ArrowDown`).
+    - "New Project" modal dialog with inline field validation (required name, 255 character limit, 2000 character description limit), submit progress spinner, and error handling.
+    - Delete project confirmation dialog with explicit warning that associated scan history and findings will be deleted.
+    - Built lightweight, zero-dependency Toast notification system ([`toast.tsx`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/components/ui/toast.tsx), [`use-toast.ts`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/components/ui/use-toast.ts)) with `success`, `destructive`, and `default` variants using theme tokens and Lucide icons.
+    - Added standard shadcn-compatible [`Input`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/components/ui/input.tsx) and [`Textarea`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/components/ui/textarea.tsx) components.
+    - Fully handled empty state (`EmptyState` with action), loading skeleton state, and error alert state with retry.
+    - Verified strict compliance with theme tokens (zero hardcoded hex colors, zero fake data, no "safe"/"secure" labels).
+
+- **Step 15 — Scanner Page Upload & Real API Result Summary (`frontend/src/pages/Scanner.tsx`)**:
+  - Enhanced Scanner page with client-side validation and real API feedback:
+    - Target project selection backed by `GET /api/v1/projects`.
+    - Client-side archive validation rejecting non-`.zip` extensions, 0-byte archives, and files exceeding the 50 MB limit before transmission.
+    - Archive upload via `POST /api/v1/projects/{id}/scans` with progress feedback.
+    - Real API scan result summary displaying status badges, counts broken down across all risk classes (`quantum_vulnerable`, `classical_weak`, `quantum_reduced_margin`, `no_known_quantum_risk`), total findings, files affected, and primitive badges.
+    - Integrated scan warning tracking across backend (`ScanTable`, `Scan` model, `ScannerService.execute_scan`) and frontend display for dependency warnings.
+    - Clear rejection banners and toasts for client-side validation failures, HTTP upload rejections (400, 413, 404), and sandbox execution failures (path traversal, zip bombs).
+    - Verified with `npm run build` (zero errors) and `pytest -q` (182 passed).
+
+- **Step 16 — Crypto Inventory Page & Findings Query API (`frontend/src/pages/Inventory.tsx`, `backend/app/api/v1/findings.py`)**:
+  - Upgraded findings API endpoint (`GET /api/v1/findings`):
+    - Added support for `language` filtering and multi-field substring `search` (across `file_path`, `algorithm`, `explanation`, `api_or_library`, `evidence`).
+    - Added server-side sorting (`sort_by`, `sort_order`).
+    - Calculated total matching findings count and exposed via `X-Total-Count` header for seamless server-side pagination while preserving list schema compatibility.
+  - Implemented full [`InventoryPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/Inventory.tsx):
+    - Real API server-side paginated findings table with selectable rows per page (10, 25, 50, 100), page navigation buttons, and item counter.
+    - Server-side sortable table headers with directional arrows.
+    - Comprehensive filter suite: Project, Scan, Risk Class, Confidence, Language, quick Algorithm filter, and free-text Search with active filter counter and clear filter button.
+    - Risk badges adhering strictly to specification: Red for `quantum_vulnerable`, Amber for `classical_weak`, Teal/Secondary for `quantum_reduced_margin`, `no_known_quantum_risk`, and `unknown` (no "safe" or "secure" wording).
+    - Interactive row-click Detail Panel dialog presenting Location, Code Evidence with Copy button, API/library, language, explanation, and NIST PQC remediation guidance.
+    - Zero external table or code-viewer libraries added; built purely with theme tokens, shadcn components, and Lucide icons.
+    - Verified with `npm run build` (zero errors) and `pytest -q` (182 passed).
+
+- **Step 17 — Dashboard Chart Cards Connected to Real Stats API (`frontend/src/pages/Dashboard.tsx`, `frontend/src/lib/api.ts`)**:
+  - Extended frontend `StatsResponse` model in `api.ts` with all real aggregate distributions matching backend schema (`findings_by_risk_class`, `findings_by_language`, `findings_by_algorithm`, `findings_per_scan`, `findings_over_time`).
+  - Replaced placeholder chart slots in [`DashboardPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/Dashboard.tsx) with live Recharts visualizations:
+    - **Risk distribution (donut)**: `PieChart` with inner radius donut rendering, risk token coloring (Red for `quantum_vulnerable`, Amber for `classical_weak`, Teal for `reduced_margin`, Cyan for `no_known_quantum_risk`), and interactive legend badges.
+    - **Findings per scan (bars)**: `BarChart` showing finding density per scan run with custom tooltip.
+    - **Findings over time (area)**: `AreaChart` with cyan gradient fill mapping daily finding totals over time.
+    - **Top algorithms (progress rows)**: Horizontal progress rows displaying top detected primitives and relative frequency.
+    - **Languages (progress rows)**: Source code language distribution breakdown with finding counts and percentages.
+  - Preserved individual empty states (`CardEmptyState`) on each card when data is absent (zero fake data or sample numbers).
+  - Verified with `npm run build` (zero errors) and `pytest -q` (182 passed).
+
+- **Step 18 — Repository Validation & Stratified Sampling Scripts (`scripts/validate_repos.py`, `scripts/sample_for_labeling.py`)**:
+  - Added `results/` to [`.gitignore`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/.gitignore).
+  - Implemented [`scripts/validate_repos.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/scripts/validate_repos.py):
+    - Discovers and scans directories of cloned repositories (or single targets) statically without importing or executing any scanned code.
+    - Path heuristic classification: categorizes paths as `production`, `test`, `example`, or `vendored`.
+    - Generates `results/findings.csv` (`repo, file, line, algorithm, risk_class, confidence, evidence, path_kind`) and `results/summary.csv` (`repo, total_findings, quantum_vulnerable, classical_weak, ...`).
+  - Implemented [`scripts/sample_for_labeling.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/scripts/sample_for_labeling.py):
+    - Draws stratified random samples across `(risk_class, confidence)` strata with a configurable random seed.
+    - Writes `results/labeling.csv` with empty columns `"true_positive"` and `"notes"` for manual validation.
+  - Added unit test suite [`tests/test_validation_scripts.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_validation_scripts.py) covering path classification, multi-repo validation, and stratified sampling (185 tests passing project-wide).
+
+- **Step 19 — CycloneDX 1.6 Cryptography Bill of Materials (CBOM) Endpoint (`backend/app/scanner/cbom.py`, `backend/app/api/v1/scans.py`)**:
+  - Implemented CBOM generator module [`backend/app/scanner/cbom.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/scanner/cbom.py) complying strictly with official CycloneDX 1.6 specification (`bom-1.6.schema.json`):
+    - Root schema: `$schema: "http://cyclonedx.org/schema/bom-1.6.schema.json"`, `bomFormat: "CycloneDX"`, `specVersion: "1.6"`, `version: 1`, `serialNumber: "urn:uuid:..."`.
+    - Tool & application component metadata with scanner engine version and timestamp.
+    - Component generation with `type: "cryptographic-asset"`, unique `bom-ref`, and algorithm classification.
+    - Operation mapping to official CycloneDX `cryptoProperties`:
+      - `assetType: "protocol"` with `protocolProperties: {"type": "tls", "version": ...}` for TLS configurations.
+      - `assetType: "algorithm"` with `algorithmProperties` defining `cryptoFunctions` (`keygen`, `sign`, `verify`, `encrypt`, `decrypt`, `digest`, `keyderive`), `primitive` (`signature`, `pke`, `block-cipher`, `stream-cipher`, `hash`, `key-agree`), `parameterSetIdentifier`, `curve`, and `mode`.
+    - Code evidence preservation under `evidence.occurrences` array with `location`, 1-based `line`, `symbol`, and `bom-ref`.
+    - Extended metadata properties recording risk class, confidence, operation, remediation, and explanation without prohibited terminology ("safe" or "secure").
+    - Explicit `dependencies` tree linking project application root component to all cryptographic assets.
+  - Added REST endpoint `GET /api/v1/scans/{scan_id}/cbom` in [`backend/app/api/v1/scans.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/api/v1/scans.py) with 404 validation for non-existent scans and eager-loaded project & findings relations.
+  - Added test suite [`tests/test_cbom_endpoint.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_cbom_endpoint.py) covering generator unit tests, 404 missing scans, empty scans (0 findings), and end-to-end integration with live crypto scans (190 passing tests).
 
 ---
 
 ## Current Step
-**Phase 2: Step 13 completed (CLI Demo Scanner Script)**
+**Phase 2: Step 19 completed (CycloneDX 1.6 CBOM Endpoint & Generator)**
 
 ---
 
@@ -281,4 +352,4 @@
 ---
 
 ## Next Step
-**Phase 2: Step 14 — Frontend Dashboard Charts & Crypto Inventory Integration**: Connect `Dashboard.tsx` chart cards to live `GET /api/v1/stats` aggregates and wire `Inventory.tsx` to `GET /api/v1/findings`.
+**Phase 2: Step 17 — Risk Assessment & Migration Planner UI Integration**: Connect Risk Assessment page with real vulnerability summaries and NIST PQC migration pathways.

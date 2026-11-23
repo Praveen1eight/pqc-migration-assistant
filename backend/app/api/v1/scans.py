@@ -5,6 +5,7 @@ Endpoints:
 - POST /api/v1/projects/{project_id}/scans: Multipart zip upload with validation.
 - GET  /api/v1/projects/{project_id}/scans: List all scans for a project.
 - GET  /api/v1/scans/{scan_id}: Get scan details including findings.
+- GET  /api/v1/scans/{scan_id}/cbom: Generate CycloneDX 1.6 CBOM JSON.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import email
 from email.policy import default
 import io
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 import zipfile
 
@@ -25,6 +26,7 @@ from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.db.tables import ProjectTable, ScanTable
 from app.models.scan import Scan
+from app.scanner.cbom import generate_cbom
 from app.scanner.service import SCANNER_VERSION, scan_project_archive
 
 router = APIRouter()
@@ -201,3 +203,44 @@ async def get_scan(
         )
 
     return Scan.model_validate(scan)
+
+
+@router.get(
+    "/scans/{scan_id}/cbom",
+    response_model=dict[str, Any],
+)
+async def get_scan_cbom(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Generate and return a CycloneDX 1.6 Cryptography Bill of Materials (CBOM)
+    for a completed scan, containing cryptographic-asset components with
+    code evidence occurrences.
+    """
+    stmt = (
+        select(ScanTable)
+        .options(
+            selectinload(ScanTable.findings),
+            selectinload(ScanTable.project),
+        )
+        .where(ScanTable.id == scan_id)
+    )
+    res = await db.execute(stmt)
+    scan = res.scalar_one_or_none()
+
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan {scan_id} not found",
+        )
+
+    project_name = scan.project.name if scan.project else "unknown-project"
+    return generate_cbom(
+        project_id=str(scan.project_id),
+        project_name=project_name,
+        scan_id=str(scan.id),
+        scanner_version=scan.scanner_version or "0.1.0",
+        findings=scan.findings,
+    )
+

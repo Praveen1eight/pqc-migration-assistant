@@ -1,8 +1,42 @@
+export interface RiskClassCount {
+  risk_class: string
+  count: number
+}
+
+export interface LanguageCount {
+  language: string
+  count: number
+}
+
+export interface AlgorithmCount {
+  algorithm: string
+  count: number
+}
+
+export interface ScanFindingCount {
+  scan_id: string
+  project_id: string
+  project_name: string | null
+  status: string
+  created_at: string
+  count: number
+}
+
+export interface FindingsOverTimePoint {
+  date: string
+  count: number
+}
+
 export interface StatsResponse {
   projects: number
   scans: number
   findings: number
   quantum_vulnerable: number
+  findings_by_risk_class: RiskClassCount[]
+  findings_by_language: LanguageCount[]
+  findings_by_algorithm: AlgorithmCount[]
+  findings_per_scan: ScanFindingCount[]
+  findings_over_time: FindingsOverTimePoint[]
 }
 
 export interface Project {
@@ -67,11 +101,32 @@ export interface Scan {
   source_path: string
   scanner_version: string
   languages: string[]
+  warnings?: string[]
   findings: Finding[]
   started_at: string | null
   completed_at: string | null
   error: string | null
   created_at: string
+}
+
+export interface FindingsFilter {
+  project?: string
+  scan?: string
+  risk_class?: string
+  confidence?: string
+  algorithm?: string
+  file?: string
+  language?: string
+  search?: string
+  sort_by?: string
+  sort_order?: "asc" | "desc"
+  limit?: number
+  offset?: number
+}
+
+export interface PaginatedFindings {
+  findings: Finding[]
+  total: number
 }
 
 class ApiError extends Error {
@@ -81,6 +136,38 @@ class ApiError extends Error {
     this.name = "ApiError"
     this.status = status
   }
+}
+
+async function requestWithHeaders<T>(
+  endpoint: string,
+  options?: RequestInit
+): Promise<{ data: T; headers: Headers }> {
+  const headers: HeadersInit = {
+    "Content-Type": "application/json",
+    ...options?.headers,
+  }
+
+  const response = await fetch(endpoint, {
+    ...options,
+    headers,
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    let errorDetail = `Request failed with status ${response.status}`
+    try {
+      const parsed = JSON.parse(errorText)
+      if (parsed.detail) {
+        errorDetail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail)
+      }
+    } catch {
+      if (errorText) errorDetail = errorText
+    }
+    throw new ApiError(errorDetail, response.status)
+  }
+
+  const data = await response.json()
+  return { data, headers: response.headers }
 }
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
@@ -135,6 +222,29 @@ export const api = {
   getProjectScans: (projectId: string) =>
     request<Scan[]>(`/api/v1/projects/${projectId}/scans`),
   getScan: (scanId: string) => request<Scan>(`/api/v1/scans/${scanId}`),
+  getFindings: async (filter?: FindingsFilter): Promise<PaginatedFindings> => {
+    const params = new URLSearchParams()
+    if (filter) {
+      if (filter.project) params.set("project", filter.project)
+      if (filter.scan) params.set("scan", filter.scan)
+      if (filter.risk_class) params.set("risk_class", filter.risk_class)
+      if (filter.confidence) params.set("confidence", filter.confidence)
+      if (filter.algorithm) params.set("algorithm", filter.algorithm)
+      if (filter.file) params.set("file", filter.file)
+      if (filter.language) params.set("language", filter.language)
+      if (filter.search) params.set("search", filter.search)
+      if (filter.sort_by) params.set("sort_by", filter.sort_by)
+      if (filter.sort_order) params.set("sort_order", filter.sort_order)
+      if (filter.limit !== undefined) params.set("limit", String(filter.limit))
+      if (filter.offset !== undefined) params.set("offset", String(filter.offset))
+    }
+    const qs = params.toString()
+    const url = `/api/v1/findings${qs ? `?${qs}` : ""}`
+    const { data, headers } = await requestWithHeaders<Finding[]>(url)
+    const totalHeader = headers.get("x-total-count")
+    const total = totalHeader ? parseInt(totalHeader, 10) : data.length
+    return { findings: data, total: isNaN(total) ? data.length : total }
+  },
   uploadProjectScan: (projectId: string, file: File) => {
     const formData = new FormData()
     formData.append("file", file)

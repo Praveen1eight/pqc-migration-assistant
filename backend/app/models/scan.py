@@ -32,6 +32,7 @@ class Scan(ScanBase):
     id: UUID = Field(default_factory=uuid4)
     status: ScanStatus = ScanStatus.PENDING
     languages: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     started_at: datetime | None = None
     completed_at: datetime | None = None
