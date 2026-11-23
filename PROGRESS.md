@@ -328,10 +328,64 @@
   - Added REST endpoint `GET /api/v1/scans/{scan_id}/cbom` in [`backend/app/api/v1/scans.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/api/v1/scans.py) with 404 validation for non-existent scans and eager-loaded project & findings relations.
   - Added test suite [`tests/test_cbom_endpoint.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_cbom_endpoint.py) covering generator unit tests, 404 missing scans, empty scans (0 findings), and end-to-end integration with live crypto scans (190 passing tests).
 
+### PQC Intelligence (Phase 3)
+- **Step 1 — PQC Knowledge Base & Schema-Validated Loader (`backend/app/knowledge/pqc_kb.json`, `backend/app/knowledge/loader.py`)**:
+  - Authored authoritative NIST PQC knowledge base in [`backend/app/knowledge/pqc_kb.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/knowledge/pqc_kb.json):
+    - Standards entries:
+      - **FIPS 203 (ML-KEM)**: Key encapsulation mechanism, replaces finite-field DH, ECDH (X25519/X448), and RSA key transport. Hybrid guidance with dual encapsulation. Three parameter sets (ML-KEM-512, ML-KEM-768, ML-KEM-1024). Hardness based on Module Learning With Errors (M-LWE).
+      - **FIPS 204 (ML-DSA)**: Digital signature algorithm, replaces RSA, ECDSA, Ed25519, Ed448, and DSA. Composite/dual signature transition notes. Parameter sets (ML-DSA-44, ML-DSA-65, ML-DSA-87). Hardness based on M-LWE and M-SIS.
+      - **FIPS 205 (SLH-DSA)**: Stateless hash-based signatures, conservative non-lattice fallback for RSA, ECDSA, and Ed25519. Diversity deployment notes. Parameter sets covering SHA-2/SHAKE and small/fast variants.
+    - Every claim, purpose, operation mapping, and hybrid note is anchored by an authoritative source citation (`document`, `section`).
+    - Libraries section covering `liboqs`, `liboqs-python`, `cryptography`, `bouncy-castle`, `oqs-provider`, and `pqclean`, with every entry defaulting to `"status": "unverified"` per Rule 10.
+    - Strict compliance: zero occurrences of prohibited words "safe" and "secure".
+  - Implemented schema-validated loader in [`backend/app/knowledge/loader.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/knowledge/loader.py):
+    - Pydantic models with frozen immutability: `ClaimSource`, `Claim`, `PurposeClaim`, `OperationsClaim`, `HybridNotesClaim`, `StandardEntry`, `LibraryEntry`, `PqcKnowledgeBase`.
+    - Strict validation enforcing non-empty `document` and `section` on all citations.
+    - `LibraryEntry.status` defaults to `"unverified"`.
+    - Convenience lookup methods: `get_standard(...)`, `get_library(...)`, and `all_claims()`.
+  - Added unit test suite in [`tests/test_pqc_kb.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_pqc_kb.py):
+    - Default loader validation.
+    - FIPS 203, 204, 205 presence and operations checks.
+    - Verification that all factual claims provide non-empty source document and section citations.
+    - Verification that all library entries default to `"status": "unverified"`.
+    - Negative validation tests for missing or empty source fields.
+    - Strict compliance test asserting absence of prohibited "safe" or "secure" terminology.
+  - Test suite passes with 197 tests passing project-wide.
+
+- **Step 2 — Deterministic Recommendation Engine & Ground Truth (`backend/app/recommend/engine.py`, `sample_repos/expected_recommendations.json`)**:
+  - Enhanced [`backend/app/models/recommendation.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/models/recommendation.py) to support optional PQC, conservative alternative, and classical replacement fields.
+  - Implemented deterministic recommendation engine [`backend/app/recommend/engine.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/recommend/engine.py):
+    - **Operation-based mapping (never by name similarity)**:
+      - Key exchange (`DH`, `ECDH`, `X25519`): maps to FIPS 203 ML-KEM (`ML-KEM-768`) with `hybrid=True` and protocol compatibility rationale.
+      - RSA encryption / key transport: maps to FIPS 203 ML-KEM + `AES-256-GCM` with `hybrid=True` and explicit rationale explaining that post-quantum KEMs encapsulate a shared secret rather than directly encrypting arbitrary plaintext (not a direct API swap).
+      - Signatures (`RSA`, `ECDSA`, `Ed25519`, `DSA`, JWT `RS256`, `ES256`): maps to FIPS 204 ML-DSA (`ML-DSA-65`) as primary, with FIPS 205 SLH-DSA (`SLH-DSA-128s`) as conservative alternative and `hybrid=True` for composite/dual verification.
+      - Classical-weak findings (`MD5`, `SHA-1`, `3DES`, deprecated TLS): maps to classical replacements (`SHA-256`, `AES-256-GCM`, `TLS 1.3`), never PQC.
+      - Symmetric margin (`AES-128`, unspecified `AES`): maps to classical `AES-256` to counter Grover's algorithm.
+      - Adequate margin (`AES-256`, `ChaCha20`, `SHA-256` preimage, `HS256`): retains algorithm with no migration required.
+    - `library_verified` is `False` everywhere per Rule 10.
+    - Strict compliance: zero occurrences of prohibited terms "safe" and "secure".
+  - Generated ground truth [`sample_repos/expected_recommendations.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/sample_repos/expected_recommendations.json) covering all 32 findings in the synthetic scan repo.
+  - Added test suite in [`tests/test_recommend_engine.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_recommend_engine.py) (9 comprehensive tests, 206 tests passing project-wide).
+
+- **Step 3 — Deterministic Priority Scoring Matrix & Recommendations/Risk-Summary APIs (`backend/app/recommend/priority.py`, `backend/app/models/risk_summary.py`, `backend/app/api/v1/scans.py`)**:
+  - Implemented path kind classification module in [`backend/app/scanner/path_kind.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/scanner/path_kind.py) (`production`, `test`, `example`, `vendored`).
+  - Implemented deterministic priority scoring matrix in [`backend/app/recommend/priority.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/recommend/priority.py):
+    - Evaluates 4 dimensions without invented numbers: `operation`, `risk_class`, `confidence`, and `path_kind`.
+    - 3 documented tiers (`high`, `medium`, `low`) each with a one-line deterministic reason:
+      - **High**: Confirmed production quantum key exchange/encryption (HNDL risk), confirmed production signatures/keygen (long-term PKI authenticity), and confirmed active production 3DES/deprecated TLS.
+      - **Medium**: Quantum-vulnerable code in non-production paths (`test`/`example`/`vendored`), potential-confidence production findings, production weak hashes (`MD5`/`SHA-1`), and production symmetric reduced margin (`AES-128`).
+      - **Low**: Algorithms with adequate quantum security margin (`no_known_quantum_risk`), non-production classical weak or reduced margin findings, and unknown classifications.
+  - Enhanced [`Recommendation`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/models/recommendation.py) and created [`RiskSummary`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/models/risk_summary.py) schema.
+  - Added REST API endpoints in [`backend/app/api/v1/scans.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/api/v1/scans.py):
+    - `GET /api/v1/scans/{id}/recommendations`: Returns deterministic recommendations with attached priority tier, priority reason, and path kind.
+    - `GET /api/v1/scans/{id}/risk-summary`: Aggregates risk metrics (`total_findings`, `by_risk_class`, `by_priority`, `by_operation`, `by_path_kind`, `hybrid_required`).
+  - Updated [`sample_repos/expected_recommendations.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/sample_repos/expected_recommendations.json) with priority and path kind attributes.
+  - Added test suite in [`tests/test_priority_and_risk_api.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_priority_and_risk_api.py) (9 tests covering the priority decision matrix, 404 handlers, empty scans, and populated scan metrics, with 215 tests passing project-wide).
+
 ---
 
 ## Current Step
-**Phase 2: Step 19 completed (CycloneDX 1.6 CBOM Endpoint & Generator)**
+**Phase 3: Step 3 completed (Priority Scoring Matrix & Recommendations/Risk-Summary Endpoints)**
 
 ---
 

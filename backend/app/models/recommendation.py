@@ -14,14 +14,27 @@ class FIPSStandard(StrEnum):
     SLH_DSA = "FIPS-205"  # Stateless hash-based digital signature (conservative alternative)
 
 
+class PriorityTier(StrEnum):
+    """Deterministic remediation priority tiers."""
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
 class RecommendationBase(BaseModel):
     finding_id: UUID
-    pqc_algorithm: str = Field(description="NIST standard PQC algorithm name, e.g. ML-KEM-768")
-    fips_standard: FIPSStandard
+    pqc_algorithm: str | None = Field(default=None, description="NIST standard PQC algorithm name, e.g. ML-KEM-768")
+    fips_standard: FIPSStandard | None = Field(default=None, description="NIST PQC standard (FIPS-203, FIPS-204, FIPS-205)")
+    conservative_algorithm: str | None = Field(default=None, description="Conservative PQC option, e.g. SLH-DSA-128s")
+    conservative_fips: FIPSStandard | None = Field(default=None, description="FIPS standard for conservative option")
+    classical_replacement: str | None = Field(default=None, description="Classical replacement for classical-weak or reduced-margin algorithms")
+    priority: PriorityTier = Field(default=PriorityTier.MEDIUM, description="Deterministic priority tier: high, medium, low")
+    priority_reason: str = Field(default="", description="One-line deterministic explanation for priority tier")
+    path_kind: str = Field(default="production", description="Path heuristic classification: production, test, example, vendored")
     rationale: str = Field(description="Engineering reasoning based on operation, not name matching")
     hybrid: bool = Field(default=False, description="Whether a classical + PQC hybrid is recommended")
     hybrid_reason: str = Field(default="", description="Reason for requiring classical hybrid")
-    library: str = Field(description="Target PQC library name, e.g. liboqs")
+    library: str = Field(default="liboqs-python", description="Target PQC library name, e.g. liboqs")
     library_verified: bool = Field(
         default=False,
         description="Rule 10: unverified unless explicitly proven working"

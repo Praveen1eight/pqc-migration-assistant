@@ -24,9 +24,11 @@ from app.models.project import (
 )
 from app.models.recommendation import (
     FIPSStandard,
+    PriorityTier,
     Recommendation,
     RecommendationCreate,
 )
+from app.models.risk_summary import RiskSummary
 from app.models.scan import (
     Scan,
     ScanCreate,
@@ -55,6 +57,7 @@ __all__ = [
     "Patch",
     "PatchCreate",
     "PatchStatus",
+    "PriorityTier",
     "Project",
     "ProjectCreate",
     "ProjectUpdate",
@@ -62,6 +65,7 @@ __all__ = [
     "RecommendationCreate",
     "RiskClass",
     "RiskClassCount",
+    "RiskSummary",
     "Scan",
     "ScanCreate",
     "ScanFindingCount",

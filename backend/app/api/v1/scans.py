@@ -6,6 +6,8 @@ Endpoints:
 - GET  /api/v1/projects/{project_id}/scans: List all scans for a project.
 - GET  /api/v1/scans/{scan_id}: Get scan details including findings.
 - GET  /api/v1/scans/{scan_id}/cbom: Generate CycloneDX 1.6 CBOM JSON.
+- GET  /api/v1/scans/{scan_id}/recommendations: Generate deterministic migration recommendations.
+- GET  /api/v1/scans/{scan_id}/risk-summary: Aggregated risk metrics and priority distributions.
 """
 from __future__ import annotations
 
@@ -25,7 +27,10 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.db.tables import ProjectTable, ScanTable
+from app.models.recommendation import Recommendation
+from app.models.risk_summary import RiskSummary
 from app.models.scan import Scan
+from app.recommend import generate_recommendations, generate_risk_summary
 from app.scanner.cbom import generate_cbom
 from app.scanner.service import SCANNER_VERSION, scan_project_archive
 
@@ -243,4 +248,61 @@ async def get_scan_cbom(
         scanner_version=scan.scanner_version or "0.1.0",
         findings=scan.findings,
     )
+
+
+@router.get(
+    "/scans/{scan_id}/recommendations",
+    response_model=list[Recommendation],
+)
+async def get_scan_recommendations(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> list[Recommendation]:
+    """
+    Generate deterministic migration recommendations for all findings in a scan.
+    """
+    stmt = (
+        select(ScanTable)
+        .options(selectinload(ScanTable.findings))
+        .where(ScanTable.id == scan_id)
+    )
+    res = await db.execute(stmt)
+    scan = res.scalar_one_or_none()
+
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan {scan_id} not found",
+        )
+
+    return generate_recommendations(scan.findings)
+
+
+@router.get(
+    "/scans/{scan_id}/risk-summary",
+    response_model=RiskSummary,
+)
+async def get_scan_risk_summary(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> RiskSummary:
+    """
+    Generate aggregated cryptographic risk metrics and priority distributions for a scan.
+    """
+    stmt = (
+        select(ScanTable)
+        .options(selectinload(ScanTable.findings))
+        .where(ScanTable.id == scan_id)
+    )
+    res = await db.execute(stmt)
+    scan = res.scalar_one_or_none()
+
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan {scan_id} not found",
+        )
+
+    return generate_risk_summary(scan)
+
 
