@@ -21,7 +21,8 @@ class ClaimSource(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     document: str = Field(..., min_length=1, description="Official specification or standard document name")
-    section: str = Field(..., min_length=1, description="Specific section, appendix, or paragraph in the document")
+    section: str | None = Field(default=None, description="Specific section, appendix, or paragraph in the document, or null if unverified")
+    source_verified: bool = Field(default=False, description="Whether the section citation has been verified against the official document")
 
 
 class Claim(BaseModel):

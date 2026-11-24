@@ -371,21 +371,52 @@
   - Implemented path kind classification module in [`backend/app/scanner/path_kind.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/scanner/path_kind.py) (`production`, `test`, `example`, `vendored`).
   - Implemented deterministic priority scoring matrix in [`backend/app/recommend/priority.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/recommend/priority.py):
     - Evaluates 4 dimensions without invented numbers: `operation`, `risk_class`, `confidence`, and `path_kind`.
-    - 3 documented tiers (`high`, `medium`, `low`) each with a one-line deterministic reason:
-      - **High**: Confirmed production quantum key exchange/encryption (HNDL risk), confirmed production signatures/keygen (long-term PKI authenticity), and confirmed active production 3DES/deprecated TLS.
-      - **Medium**: Quantum-vulnerable code in non-production paths (`test`/`example`/`vendored`), potential-confidence production findings, production weak hashes (`MD5`/`SHA-1`), and production symmetric reduced margin (`AES-128`).
-      - **Low**: Algorithms with adequate quantum security margin (`no_known_quantum_risk`), non-production classical weak or reduced margin findings, and unknown classifications.
+    - 4 documented tiers (`high`, `medium`, `low`, `review`) each with a one-line deterministic reason:
+      - **High**: Confirmed production key exchange or encryption/key transport (harvest now decrypt later; noting the scanner cannot know data confidentiality lifetime), and confirmed active production 3DES/deprecated TLS.
+      - **Medium**: Confirmed production signatures (high only for long-lived verification uses like certificates/firmware), confirmed production key generation (purpose determined from related operations), non-production quantum code, potential-confidence findings, weak hashes (`MD5`/`SHA-1`), and reduced-margin ciphers (`AES-128`).
+      - **Low**: Primitives with adequate quantum margin (`no_known_quantum_risk`), and non-production classical weak or reduced-margin primitives.
+      - **Review**: Unknown risk classification or unverified confidence ("needs review").
   - Enhanced [`Recommendation`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/models/recommendation.py) and created [`RiskSummary`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/models/risk_summary.py) schema.
   - Added REST API endpoints in [`backend/app/api/v1/scans.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/api/v1/scans.py):
     - `GET /api/v1/scans/{id}/recommendations`: Returns deterministic recommendations with attached priority tier, priority reason, and path kind.
     - `GET /api/v1/scans/{id}/risk-summary`: Aggregates risk metrics (`total_findings`, `by_risk_class`, `by_priority`, `by_operation`, `by_path_kind`, `hybrid_required`).
-  - Updated [`sample_repos/expected_recommendations.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/sample_repos/expected_recommendations.json) with priority and path kind attributes.
-  - Added test suite in [`tests/test_priority_and_risk_api.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_priority_and_risk_api.py) (9 tests covering the priority decision matrix, 404 handlers, empty scans, and populated scan metrics, with 215 tests passing project-wide).
+  - Added test suite in [`tests/test_priority_and_risk_api.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_priority_and_risk_api.py).
+
+- **Step 4 — Technical Refinement Batch (KB, Recommendations, Priority Tiers, Limitations)**:
+  - **Knowledge Base Refinements** ([`backend/app/knowledge/pqc_kb.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/knowledge/pqc_kb.json), [`backend/app/knowledge/loader.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/knowledge/loader.py)):
+    - Removed `encrypt` and `decrypt` from ML-KEM applicable operations, adopting `key establishment` and `encapsulation`.
+    - Added `source_verified: false` to every source citation and reset unverified sections to `section: null`.
+    - Gave hybrid migration notes dedicated document-level citation (`NIST SP 800-227`).
+    - Removed Appendix A citation for M-LWE hardness in FIPS 203.
+    - Updated FIPS 205 parameter set names to full formal names (`SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s`).
+  - **Recommendation Engine Alignment** ([`backend/app/recommend/engine.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/recommend/engine.py)):
+    - Mapped RSA encryption/transport strictly to `"KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap"`.
+    - Removed `pqc_algorithm` and `fips_standard` assignment from `keygen` findings; rationale indicates purpose must be determined from related findings in the same file.
+    - Labeled `ML-DSA-65` and `ML-KEM-768` as suggested defaults (Category 3), not derived from current key sizes.
+    - Made hybrid reasons conditional without claiming NIST standardization of composite signatures.
+    - Renamed library field to `candidate_libraries` (list) with `candidate_libraries_notice` and `library_verified = False`.
+    - Aligned vulnerability wording: RSA via factoring; DH, ECDH, and ECDSA via discrete logarithms.
+  - **Priority Scoring & Limitations** ([`backend/app/recommend/priority.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/backend/app/recommend/priority.py), [`docs/scanner-limitations.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/docs/scanner-limitations.md)):
+    - Unknown/unclassified findings assigned `review` tier with reason `"needs review"`.
+    - Confirmed production signatures and keygen default to `medium` tier.
+    - Confirmed key exchange and encryption stay `high` tier.
+    - Documented that "the scanner cannot know how long the data must stay confidential".
+  - Updated ground truth [`sample_repos/expected_recommendations.json`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/sample_repos/expected_recommendations.json) and test suites with 218 tests passing project-wide.
+
+- **Step 5 — Known False Negatives Evaluation & Documentation (`docs/scanner-limitations.md`, `tests/test_python_adapter.py`)**:
+  - Evaluated Python AST adapter behavior against two edge cases:
+    1. Key received as function parameter: `key.sign(data, pad, hashes.SHA256())`.
+    2. Padding constructed in a separate variable: `pad = padding.PSS(...)` followed by `key.sign(data, pad, hashes.SHA256())`.
+  - Confirmed the adapter emits **nothing** (0 findings) for both cases due to lack of inter-procedural type tracing and variable tracking in call argument string heuristics.
+  - Adapter code intentionally preserved without modifications.
+  - Added "Known False Negatives" section to [`docs/scanner-limitations.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/docs/scanner-limitations.md) documenting both scenarios and architectural causes.
+  - Added unit tests `test_sign_with_key_parameter_known_false_negative` and `test_sign_with_separate_padding_variable_known_false_negative` in [`tests/test_python_adapter.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_python_adapter.py), marked as `@pytest.mark.xfail(strict=True)`.
+  - Test suite passes with 218 passed, 2 xfailed.
 
 ---
 
 ## Current Step
-**Phase 3: Step 3 completed (Priority Scoring Matrix & Recommendations/Risk-Summary Endpoints)**
+**Phase 3: Step 5 completed (Known False Negatives Evaluation & Documentation)**
 
 ---
 

@@ -13,15 +13,14 @@
         "claim": "ML-KEM provides general key establishment and quantum-resistant key transport replacing classical key establishment mechanisms.",
         "source": {
           "document": "NIST FIPS 203",
-          "section": "Section 1 (Introduction) & Section 1.1 (Scope)"
+          "section": null,
+          "source_verified": false
         }
       },
       "applicable_operations": {
         "operations": [
-          "key-exchange",
-          "keygen",
-          "encrypt",
-          "decrypt"
+          "key establishment",
+          "encapsulation"
         ],
         "replaces": [
           "DH",
@@ -33,15 +32,17 @@
         "claim": "Replaces finite-field Diffie-Hellman, elliptic-curve Diffie-Hellman (ECDH/X25519/X448), and RSA key encapsulation/transport for symmetric key establishment.",
         "source": {
           "document": "NIST FIPS 203",
-          "section": "Section 1.1 (Scope) & Section 3 (Overview)"
+          "section": null,
+          "source_verified": false
         }
       },
       "hybrid_notes": {
         "text": "Supports transitional hybrid key establishment combining ML-KEM with classical algorithms (such as X25519 or ECDH P-256) to maintain protocol interoperability and dual mathematical resistance during migration.",
         "claim": "Dual-encapsulation and hybrid key agreement allow combining ML-KEM with classical key-establishment schemes per NIST SP 800-227.",
         "source": {
-          "document": "NIST FIPS 203",
-          "section": "Section 1.1 (Scope) & NIST SP 800-227"
+          "document": "NIST SP 800-227",
+          "section": null,
+          "source_verified": false
         }
       },
       "claims": [
@@ -50,7 +51,8 @@
           "claim": "ML-KEM is derived from CRYSTALS-Kyber.",
           "source": {
             "document": "NIST FIPS 203",
-            "section": "Section 1 (Introduction)"
+            "section": null,
+            "source_verified": false
           }
         },
         {
@@ -58,7 +60,8 @@
           "claim": "ML-KEM specifies parameter sets ML-KEM-512, ML-KEM-768, and ML-KEM-1024.",
           "source": {
             "document": "NIST FIPS 203",
-            "section": "Section 8 (Parameter Sets)"
+            "section": null,
+            "source_verified": false
           }
         },
         {
@@ -66,7 +69,8 @@
           "claim": "ML-KEM hardness relies on the computational difficulty of the Module Learning With Errors (M-LWE) problem.",
           "source": {
             "document": "NIST FIPS 203",
-            "section": "Section 1 & Appendix A"
+            "section": null,
+            "source_verified": false
           }
         }
       ]
@@ -82,7 +86,8 @@
         "claim": "ML-DSA provides general-purpose digital signatures for identity authentication and integrity verification resistant to quantum cryptanalysis.",
         "source": {
           "document": "NIST FIPS 204",
-          "section": "Section 1 (Introduction) & Section 1.1 (Scope)"
+          "section": null,
+          "source_verified": false
         }
       },
       "applicable_operations": {
@@ -101,15 +106,17 @@
         "claim": "Replaces classical quantum-vulnerable digital signature schemes including RSA signatures, ECDSA, Ed25519, Ed448, and DSA.",
         "source": {
           "document": "NIST FIPS 204",
-          "section": "Section 1.1 (Scope)"
+          "section": null,
+          "source_verified": false
         }
       },
       "hybrid_notes": {
         "text": "Transitional deployment supports dual/composite signature constructions combining ML-DSA with classical signatures (e.g. ECDSA or RSA) so legacy validators can verify the classical signature while updated validators verify both.",
         "claim": "Composite and dual digital signatures can combine ML-DSA with classical signature algorithms during protocol migration.",
         "source": {
-          "document": "NIST FIPS 204",
-          "section": "Section 1.1 (Scope) & NIST SP 800-227"
+          "document": "NIST SP 800-227",
+          "section": null,
+          "source_verified": false
         }
       },
       "claims": [
@@ -118,7 +125,8 @@
           "claim": "ML-DSA is derived from CRYSTALS-Dilithium.",
           "source": {
             "document": "NIST FIPS 204",
-            "section": "Section 1 (Introduction)"
+            "section": null,
+            "source_verified": false
           }
         },
         {
@@ -126,7 +134,8 @@
           "claim": "ML-DSA defines parameter sets ML-DSA-44, ML-DSA-65, and ML-DSA-87.",
           "source": {
             "document": "NIST FIPS 204",
-            "section": "Section 4 (Parameters)"
+            "section": null,
+            "source_verified": false
           }
         },
         {
@@ -134,7 +143,8 @@
           "claim": "ML-DSA hardness is based on M-LWE and M-SIS over module lattices.",
           "source": {
             "document": "NIST FIPS 204",
-            "section": "Section 1 (Introduction)"
+            "section": null,
+            "source_verified": false
           }
         }
       ]
@@ -150,7 +160,8 @@
         "claim": "SLH-DSA provides stateless hash-based digital signatures relying purely on hash function properties without structured lattice assumptions.",
         "source": {
           "document": "NIST FIPS 205",
-          "section": "Section 1 (Introduction) & Section 1.1 (Scope)"
+          "section": null,
+          "source_verified": false
         }
       },
       "applicable_operations": {
@@ -168,15 +179,17 @@
         "claim": "Serves as an alternative post-quantum signature replacement for RSA, ECDSA, Ed25519, and DSA, especially in applications where conservative mathematical assumptions outweigh signature size constraints.",
         "source": {
           "document": "NIST FIPS 205",
-          "section": "Section 1.1 (Scope) & Section 3 (Overview)"
+          "section": null,
+          "source_verified": false
         }
       },
       "hybrid_notes": {
         "text": "Can be deployed alongside classical algorithms or lattice-based signatures in composite certificates to provide algorithmic diversity across distinct mathematical problem families.",
         "claim": "SLH-DSA supports composite deployments offering diversity against cryptanalytic developments.",
         "source": {
-          "document": "NIST FIPS 205",
-          "section": "Section 1.1 (Scope) & NIST SP 800-227"
+          "document": "NIST SP 800-227",
+          "section": null,
+          "source_verified": false
         }
       },
       "claims": [
@@ -185,7 +198,8 @@
           "claim": "SLH-DSA is derived from SPHINCS+.",
           "source": {
             "document": "NIST FIPS 205",
-            "section": "Section 1 (Introduction)"
+            "section": null,
+            "source_verified": false
           }
         },
         {
@@ -193,15 +207,17 @@
           "claim": "SLH-DSA resistance depends entirely on the mathematical properties of underlying hash functions.",
           "source": {
             "document": "NIST FIPS 205",
-            "section": "Section 1 & Section 3"
+            "section": null,
+            "source_verified": false
           }
         },
         {
-          "statement": "Provides parameter sets across Categories 1, 3, and 5 with choices of hash function (SHA2 or SHAKE) and optimization target (s for small signatures, f for fast signing).",
-          "claim": "SLH-DSA parameter sets cover Categories 1, 3, and 5 with fast and small variants.",
+          "statement": "Provides parameter sets across Categories 1, 3, and 5 with choices of hash function (SHA2 or SHAKE) and optimization target (s for small signatures, f for fast signing), including SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s.",
+          "claim": "SLH-DSA parameter sets cover Categories 1, 3, and 5 with fast and small variants including SLH-DSA-SHA2-128s and SLH-DSA-SHAKE-128s.",
           "source": {
             "document": "NIST FIPS 205",
-            "section": "Section 11 (Parameter Sets)"
+            "section": null,
+            "source_verified": false
           }
         }
       ]
@@ -220,7 +236,8 @@
       ],
       "source": {
         "document": "OQS Project Repository",
-        "section": "README.md"
+        "section": null,
+        "source_verified": false
       }
     },
     {
@@ -235,7 +252,8 @@
       ],
       "source": {
         "document": "OQS Project Python Repository",
-        "section": "README.md"
+        "section": null,
+        "source_verified": false
       }
     },
     {
@@ -248,7 +266,8 @@
       ],
       "source": {
         "document": "Python Cryptographic Authority Documentation",
-        "section": "Hazmat Primitives"
+        "section": null,
+        "source_verified": false
       }
     },
     {
@@ -263,7 +282,8 @@
       ],
       "source": {
         "document": "Bouncy Castle Java Documentation",
-        "section": "PQC Package Overview"
+        "section": null,
+        "source_verified": false
       }
     },
     {
@@ -278,7 +298,8 @@
       ],
       "source": {
         "document": "OQS OpenSSL 3 Provider Repository",
-        "section": "README.md"
+        "section": null,
+        "source_verified": false
       }
     },
     {
@@ -293,7 +314,8 @@
       ],
       "source": {
         "document": "PQClean Project",
-        "section": "README.md"
+        "section": null,
+        "source_verified": false
       }
     }
   ]

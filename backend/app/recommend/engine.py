@@ -6,13 +6,14 @@ remediation recommendations based strictly on cryptographic operation and
 protocol context, never by algorithm name similarity.
 
 Core principles:
-- Key exchange (DH, ECDH, X25519) -> FIPS 203 ML-KEM.
-- RSA encryption or key transport -> ML-KEM + symmetric encryption (not a direct swap).
-- Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256/EdDSA) -> FIPS 204 ML-DSA, with FIPS 205 SLH-DSA conservative option.
+- Key exchange (DH, ECDH, X25519) -> FIPS 203 ML-KEM-768 (suggested default, Category 3).
+- RSA encryption or key transport -> "KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap".
+- Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256/EdDSA) -> FIPS 204 ML-DSA-65 (suggested default, Category 3), with FIPS 205 SLH-DSA-SHA2-128s conservative option.
+- Keygen -> No PQC algorithm or FIPS standard assigned; purpose must be determined from related findings in the same file.
 - Classical-weak (MD5, SHA-1, 3DES, deprecated TLS) -> classical replacements, never PQC.
 - AES-128 -> AES-256 (Grover symmetric margin defense).
-- Hybrid flags & reasons enabled wherever protocol compatibility matters.
-- Library verified is False everywhere per Rule 10.
+- Hybrid flags & conditional reasons enabled where protocol compatibility matters; composite signatures not claimed standardized by NIST.
+- candidate_libraries is a list with unverified status and notice.
 - Strict compliance: Prohibited security labels are excluded.
 """
 from __future__ import annotations
@@ -38,7 +39,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
     Generate a deterministic migration recommendation for a single finding.
 
     Analyzes operation type and risk class to select appropriate NIST FIPS standards
-    or classical replacements, configuring hybrid flags and non-verified library status.
+    or classical replacements, configuring hybrid flags and candidate library status.
     """
     raw_id = _extract_val(finding, "id", None)
     if isinstance(raw_id, UUID):
@@ -76,7 +77,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
         rationale: str,
         hybrid: bool,
         hybrid_reason: str,
-        library: str,
+        candidate_libraries: list[str],
         library_verified: bool = False,
     ) -> Recommendation:
         return Recommendation(
@@ -92,7 +93,8 @@ def recommend_for_finding(finding: Any) -> Recommendation:
             rationale=rationale,
             hybrid=hybrid,
             hybrid_reason=hybrid_reason,
-            library=library,
+            candidate_libraries=candidate_libraries,
+            candidate_libraries_notice="candidate, unverified; check maturity and licensing before use",
             library_verified=library_verified,
         )
 
@@ -116,7 +118,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
                 ),
                 hybrid=False,
                 hybrid_reason="",
-                library="hashlib",
+                candidate_libraries=["hashlib"],
                 library_verified=False,
             )
         if any(c in algo_upper for c in ("3DES", "DES", "RC4")):
@@ -133,7 +135,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
                 ),
                 hybrid=False,
                 hybrid_reason="",
-                library="cryptography",
+                candidate_libraries=["cryptography"],
                 library_verified=False,
             )
         if any(t in algo_upper for t in ("TLS", "SSL")):
@@ -150,7 +152,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
                 ),
                 hybrid=False,
                 hybrid_reason="",
-                library="ssl",
+                candidate_libraries=["ssl"],
                 library_verified=False,
             )
 
@@ -167,7 +169,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
             ),
             hybrid=False,
             hybrid_reason="",
-            library="unverified",
+            candidate_libraries=["cryptography"],
             library_verified=False,
         )
 
@@ -188,7 +190,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
             ),
             hybrid=False,
             hybrid_reason="",
-            library="cryptography",
+            candidate_libraries=["cryptography"],
             library_verified=False,
         )
 
@@ -209,46 +211,71 @@ def recommend_for_finding(finding: Any) -> Recommendation:
             ),
             hybrid=False,
             hybrid_reason="",
-            library="unverified",
+            candidate_libraries=[],
             library_verified=False,
         )
 
     # -------------------------------------------------------------------------
-    # 4. RSA Asymmetric Encryption or Key Transport
-    # Rule: Map to KEM plus symmetric encryption, explaining it is NOT a direct swap.
+    # 4. Keygen Operation (Point 3)
+    # Rule: Do not assign pqc_algorithm or fips_standard to keygen findings.
+    # Purpose must be determined from related findings in the same file.
+    # -------------------------------------------------------------------------
+    if operation in (Operation.KEYGEN, "keygen"):
+        is_rsa = any(r in algo_upper for r in ("RSA", "RS256", "RS384", "RS512"))
+        vuln_mech = "factoring" if is_rsa else "discrete logarithms"
+        return _build_rec(
+            pqc_algorithm=None,
+            fips_standard=None,
+            conservative_algorithm=None,
+            conservative_fips=None,
+            classical_replacement=None,
+            rationale=(
+                f"Asymmetric key generation for {algorithm} is vulnerable to Shor's algorithm via {vuln_mech}. "
+                "The specific purpose of key generation must be determined from related findings (sign, key exchange, encrypt) "
+                "in the same file before selecting a post-quantum replacement."
+            ),
+            hybrid=True,
+            hybrid_reason=(
+                "Dual or hybrid key generation may be needed if legacy verifiers or peer systems do not yet "
+                "support post-quantum credentials; composite mechanisms are not currently standardized by NIST."
+            ),
+            candidate_libraries=["liboqs-python"],
+            library_verified=False,
+        )
+
+    # -------------------------------------------------------------------------
+    # 5. RSA Asymmetric Encryption or Key Transport (Point 1 & 8)
+    # Rule: Map to "KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap".
     # -------------------------------------------------------------------------
     if "RSA" in algo_upper and operation in ("encrypt", "decrypt"):
         return _build_rec(
-            pqc_algorithm="ML-KEM-768 + AES-256-GCM",
+            pqc_algorithm="KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap",
             fips_standard=FIPSStandard.ML_KEM,
             conservative_algorithm=None,
             conservative_fips=None,
             classical_replacement=None,
             rationale=(
-                "Integer factorization underlying RSA encryption is broken in polynomial time by Shor's algorithm. "
-                "Engineering notice: This is not a direct API swap. NIST PQC standards standardize Key Encapsulation "
-                "Mechanisms (KEMs), not public-key encryption schemes. Migrate from RSA public-key encryption to a "
-                "hybrid KEM-DEM pattern: use NIST FIPS 203 ML-KEM to encapsulate a shared key, followed by AES-256-GCM "
-                "for symmetric data encapsulation."
+                "RSA is vulnerable to Shor's algorithm via factoring. "
+                "Engineering notice: This is not a direct swap. NIST standards specify Key Encapsulation "
+                "Mechanisms (KEMs), not public-key encryption. Migrate RSA encryption or key transport to "
+                "KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap: use NIST FIPS 203 "
+                "ML-KEM-768 (suggested default, Category 3; not derived from the current key size) to encapsulate "
+                "a shared key, followed by AES-256-GCM for data encryption."
             ),
             hybrid=True,
             hybrid_reason=(
-                "A KEM plus symmetric encryption architecture (KEM-DEM) is required because post-quantum KEMs "
-                "encapsulate a shared key rather than directly encrypting arbitrary plaintext."
+                "A KEM plus symmetric encryption architecture (hybrid public-key encryption) is required because "
+                "post-quantum KEMs encapsulate a shared key rather than directly encrypting arbitrary plaintext."
             ),
-            library="liboqs-python",
+            candidate_libraries=["liboqs-python"],
             library_verified=False,
         )
 
     # -------------------------------------------------------------------------
-    # 5. Key Exchange (DH, ECDH, X25519, X448)
-    # Rule: Map to ML-KEM, set hybrid flag & reason for protocol compatibility.
+    # 6. Key Exchange (DH, ECDH, X25519, X448) (Point 4, 5, 8)
+    # Rule: Map to ML-KEM-768 (suggested default, Category 3).
     # -------------------------------------------------------------------------
-    if (
-        operation == Operation.KEY_EXCHANGE
-        or operation == "key-exchange"
-        or (operation == "keygen" and any(k in algo_upper for k in ("DH", "ECDH", "X25519", "X448")) and "ECDSA" not in algo_upper)
-    ):
+    if operation in (Operation.KEY_EXCHANGE, "key-exchange"):
         return _build_rec(
             pqc_algorithm="ML-KEM-768",
             fips_standard=FIPSStandard.ML_KEM,
@@ -256,69 +283,47 @@ def recommend_for_finding(finding: Any) -> Recommendation:
             conservative_fips=None,
             classical_replacement=None,
             rationale=(
-                f"Finite-field and elliptic-curve discrete logarithm problems used in {algorithm} are broken in polynomial "
-                "time by Shor's quantum algorithm. Replace key agreement with NIST FIPS 203 ML-KEM "
-                "(Module-Lattice-Based Key-Encapsulation Mechanism)."
+                f"{algorithm} is vulnerable to Shor's algorithm via discrete logarithms. "
+                "Replace key agreement with NIST FIPS 203 ML-KEM-768 "
+                "(suggested default, Category 3; not derived from the current key size)."
             ),
             hybrid=True,
             hybrid_reason=(
-                f"Transitional hybrid key exchange (e.g. combining classical {algorithm} with ML-KEM-768 per NIST SP 800-227) "
-                "is recommended for network protocol compatibility and defense in depth during the migration period."
+                f"Hybrid key exchange (combining classical {algorithm} with ML-KEM-768 per NIST SP 800-227) "
+                "may be required during transition if network protocol compatibility or defense in depth is needed."
             ),
-            library="liboqs-python",
+            candidate_libraries=["liboqs-python"],
             library_verified=False,
         )
 
     # -------------------------------------------------------------------------
-    # 6. Digital Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256/EdDSA)
-    # Rule: Map to ML-DSA as primary, with SLH-DSA as conservative option.
+    # 7. Digital Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256/EdDSA) (Point 4, 5, 7, 8)
+    # Rule: Map to ML-DSA-65 (suggested default, Category 3), SLH-DSA-SHA2-128s conservative option.
     # -------------------------------------------------------------------------
-    if (
-        operation in (Operation.SIGN, Operation.VERIFY, "sign", "verify")
-        or (operation == "keygen" and any(algo_upper == s or algo_upper.startswith(s) for s in ("ED25519", "ED448")) or algo_upper == "DSA")
-    ):
+    if operation in (Operation.SIGN, Operation.VERIFY, "sign", "verify"):
+        is_rsa = any(r in algo_upper for r in ("RSA", "RS256", "RS384", "RS512"))
+        vuln_mech = "factoring" if is_rsa else "discrete logarithms"
         return _build_rec(
             pqc_algorithm="ML-DSA-65",
             fips_standard=FIPSStandard.ML_DSA,
-            conservative_algorithm="SLH-DSA-128s",
+            conservative_algorithm="SLH-DSA-SHA2-128s",
             conservative_fips=FIPSStandard.SLH_DSA,
             classical_replacement=None,
             rationale=(
-                f"Digital signature scheme {algorithm} is vulnerable to discrete logarithm or factoring resolution via Shor's algorithm. "
-                "Primary replacement is NIST FIPS 204 ML-DSA (Module-Lattice-Based Digital Signature Algorithm). "
+                f"Digital signature scheme {algorithm} is vulnerable to Shor's algorithm via {vuln_mech}. "
+                "Primary replacement is NIST FIPS 204 ML-DSA-65 (suggested default, Category 3; not derived from the current key size). "
                 "For high-security verification environments where conservative hash-based assumptions are preferred, "
-                "NIST FIPS 205 SLH-DSA serves as the conservative alternative."
+                "NIST FIPS 205 SLH-DSA-SHA2-128s serves as the conservative alternative. Priority defaults to medium; "
+                "high priority applies only to long-lived verification contexts (certificates, code signing, firmware), "
+                "which the scanner cannot determine."
             ),
             hybrid=True,
             hybrid_reason=(
-                "Composite/dual signatures combining a classical signature with ML-DSA are recommended for backward interoperability "
-                "where legacy verifiers cannot process pure PQC signatures."
+                "Dual or composite signatures combining a classical signature with ML-DSA may be needed if legacy "
+                "verifiers or protocols cannot process pure post-quantum signatures; composite signatures are not currently "
+                "standardized by NIST."
             ),
-            library="liboqs-python",
-            library_verified=False,
-        )
-
-    # -------------------------------------------------------------------------
-    # 7. Asymmetric Dual-Use Keygen (RSA, ECDSA/ECDH general key generation)
-    # -------------------------------------------------------------------------
-    if operation in (Operation.KEYGEN, "keygen"):
-        return _build_rec(
-            pqc_algorithm="ML-DSA-65 / ML-KEM-768",
-            fips_standard=FIPSStandard.ML_DSA,
-            conservative_algorithm="SLH-DSA-128s",
-            conservative_fips=FIPSStandard.SLH_DSA,
-            classical_replacement=None,
-            rationale=(
-                f"Asymmetric key generation for {algorithm} is vulnerable to Shor's algorithm. "
-                "For digital signature workflows, migrate to NIST FIPS 204 ML-DSA (with NIST FIPS 205 SLH-DSA as a conservative option). "
-                "For key exchange or encryption workflows, migrate to NIST FIPS 203 ML-KEM using KEM plus symmetric encryption."
-            ),
-            hybrid=True,
-            hybrid_reason=(
-                "Hybrid dual-key generation is recommended to maintain backward compatibility with classical clients "
-                "while deploying post-quantum algorithms."
-            ),
-            library="liboqs-python",
+            candidate_libraries=["liboqs-python"],
             library_verified=False,
         )
 
@@ -326,15 +331,15 @@ def recommend_for_finding(finding: Any) -> Recommendation:
     # 8. Fallback
     # -------------------------------------------------------------------------
     return _build_rec(
-        pqc_algorithm="ML-KEM-768",
-        fips_standard=FIPSStandard.ML_KEM,
-        conservative_algorithm="SLH-DSA-128s",
-        conservative_fips=FIPSStandard.SLH_DSA,
+        pqc_algorithm=None,
+        fips_standard=None,
+        conservative_algorithm=None,
+        conservative_fips=None,
         classical_replacement=None,
-        rationale=f"Review cryptographic operation for {algorithm} and migrate according to NIST PQC standards.",
+        rationale=f"Review cryptographic operation for {algorithm} and determine remediation path according to NIST PQC standards.",
         hybrid=False,
         hybrid_reason="",
-        library="unverified",
+        candidate_libraries=[],
         library_verified=False,
     )
 
@@ -373,6 +378,7 @@ def generate_risk_summary(scan: Any) -> RiskSummary:
         "high": 0,
         "medium": 0,
         "low": 0,
+        "review": 0,
     }
     by_operation: dict[str, int] = {}
     by_path_kind: dict[str, int] = {
@@ -410,4 +416,3 @@ def generate_risk_summary(scan: Any) -> RiskSummary:
         hybrid_required=hybrid_count,
         scanned_at=scanned_at,
     )
-

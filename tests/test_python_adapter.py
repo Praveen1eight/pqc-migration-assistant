@@ -679,3 +679,63 @@ def hash_data(data: bytes):
     assert by_algo["SHA-1"].risk_class == RiskClass.CLASSICAL_WEAK
 
 
+@pytest.mark.xfail(
+    reason="Known false negative: key passed as a function parameter is not resolved without inter-procedural type tracing; produces 0 findings",
+    strict=True,
+)
+def test_sign_with_key_parameter_known_false_negative(tmp_path: Path):
+    """
+    Test a function that receives a key as a parameter and calls key.sign(data, pad, hashes.SHA256()).
+
+    Demonstrates known false negative: the adapter produces nothing because 'key' parameter type
+    is not traced without inter-procedural dataflow analysis.
+    """
+    code = """
+from cryptography.hazmat.primitives import hashes
+
+def sign_data(key, data, pad):
+    return key.sign(data, pad, hashes.SHA256())
+"""
+    test_file = tmp_path / "sign_param.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    # Currently reports nothing (0 findings). Test asserts expected detection and is marked xfail.
+    assert len(findings) >= 1
+    assert any(f.operation == Operation.SIGN for f in findings)
+
+
+@pytest.mark.xfail(
+    reason="Known false negative: padding constructed in a separate variable fails call argument string check; produces 0 findings for sign",
+    strict=True,
+)
+def test_sign_with_separate_padding_variable_known_false_negative(tmp_path: Path):
+    """
+    Test a function where padding is built in a separate variable.
+
+    Demonstrates known false negative: the adapter inspects immediate call arguments of .sign()
+    for 'PSS', 'PKCS1', or 'padding'. When padding is assigned to a separate variable (e.g. 'pad'),
+    the call argument is only the identifier 'pad', so the adapter produces nothing for the sign call.
+    """
+    code = """
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives import hashes
+
+def sign_payload(key, data):
+    pad = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH)
+    return key.sign(data, pad, hashes.SHA256())
+"""
+    test_file = tmp_path / "sign_pad_var.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    # Currently reports nothing (0 findings). Test asserts expected detection and is marked xfail.
+    assert len(findings) >= 1
+    assert any(f.operation == Operation.SIGN for f in findings)
+
+
+

@@ -34,3 +34,22 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 
 ### 7. Custom Crypto Wrappers & C-Extensions
 - **Limitation**: Proprietary wrappers, custom C-extensions, or direct foreign function interfaces (`ctypes`, `cffi`) wrapping OpenSSL or native crypto libraries that do not expose standard Python APIs are not identified by this adapter.
+
+### 8. Data Confidentiality Lifetime & Operational Purpose
+- **Limitation**: The scanner evaluates code statically and cannot know how long the data must stay confidential. Consequently, it cannot determine whether encrypted records or key exchanges require urgent retrospective protection against harvest-now-decrypt-later attacks beyond baseline operational heuristics.
+- **Digital Signatures & Key Generation**: The scanner cannot determine whether digital signatures or generated keys are intended for short-lived sessions or long-lived authentication (e.g. root certificates, firmware, or code signing). Priority defaults to medium, and the specific purpose of key generation must be inferred from surrounding cryptographic operations.
+
+## Known False Negatives
+
+### 1. Key Passed as Function Parameter
+- **Scenario**: A function receives a private key object as a parameter and calls `key.sign(data, pad, hashes.SHA256())`.
+- **Limitation**: The adapter performs intra-file AST analysis without inter-procedural type inference or caller call-graph tracking. Because the parameter `key` has no local binding to a cryptographic key constructor in local scope, the adapter cannot determine that `key` is an asymmetric key and reports nothing (0 findings).
+
+### 2. Padding Built in a Separate Variable
+- **Scenario**: Padding is instantiated in a distinct assignment prior to signing:
+  ```python
+  pad = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH)
+  sig = key.sign(data, pad, hashes.SHA256())
+  ```
+- **Limitation**: The AST visitor detects RSA signatures by checking immediate call arguments of `.sign()` for occurrences of `"PSS"`, `"PKCS1"`, or `"padding"`. When the padding object is assigned to an intermediary variable (such as `pad`), the immediate call node only contains the variable identifier, failing the argument pattern heuristic and reporting nothing (0 findings).
+

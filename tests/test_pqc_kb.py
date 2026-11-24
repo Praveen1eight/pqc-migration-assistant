@@ -47,7 +47,8 @@ def test_required_fips_standards_present():
     fips203 = kb.get_standard("FIPS 203")
     assert fips203 is not None
     assert fips203.algorithm == "ML-KEM"
-    assert "key-exchange" in fips203.applicable_operations.operations
+    assert "key establishment" in fips203.applicable_operations.operations
+    assert "encapsulation" in fips203.applicable_operations.operations
     assert "DH" in fips203.applicable_operations.replaces
     assert "ECDH" in fips203.applicable_operations.replaces
 
@@ -87,8 +88,8 @@ def test_every_standard_has_required_sections():
         assert std.hybrid_notes.source is not None
 
 
-def test_every_claim_has_source_document_and_section():
-    """Verify that every claim across standards and libraries has an authoritative source (document, section)."""
+def test_every_claim_has_source_and_source_verified():
+    """Verify that every claim across standards and libraries has an authoritative source with source_verified field."""
     kb = load_pqc_kb()
     all_claims = kb.all_claims()
     assert len(all_claims) >= 15  # At least 3 per standard + additional claims + libraries
@@ -98,7 +99,8 @@ def test_every_claim_has_source_document_and_section():
         assert len(claim.statement.strip()) > 0
         assert isinstance(claim.source, ClaimSource)
         assert len(claim.source.document.strip()) > 0
-        assert len(claim.source.section.strip()) > 0
+        assert hasattr(claim.source, "source_verified")
+        assert claim.source.source_verified is False
 
 
 def test_libraries_section_default_status_unverified():
@@ -118,12 +120,12 @@ def test_libraries_section_default_status_unverified():
 def test_schema_validation_rejection_missing_source():
     """Verify schema rejects entries with missing source fields."""
     with pytest.raises(ValidationError):
-        # Missing section
-        ClaimSource(document="NIST FIPS 203")  # type: ignore
+        # Missing document
+        ClaimSource(section="Section 1")  # type: ignore
 
     with pytest.raises(ValidationError):
         # Empty document
-        ClaimSource(document="", section="Section 1")
+        ClaimSource(document="")
 
     with pytest.raises(ValidationError):
         # Missing source on claim

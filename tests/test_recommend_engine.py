@@ -3,13 +3,16 @@ Tests for deterministic PQC recommendation engine (backend/app/recommend/engine.
 
 Verifies:
 - Accurate mapping by operation (never name similarity):
-  - Key exchange (DH, ECDH, X25519) -> ML-KEM with hybrid flags
-  - RSA encryption/key transport -> ML-KEM + symmetric encryption (not a direct swap)
-  - Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256) -> ML-DSA primary, SLH-DSA conservative
+  - Key exchange (DH, ECDH, X25519) -> ML-KEM-768 with hybrid flags
+  - RSA encryption/key transport -> "KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap"
+  - Signatures (RSA, ECDSA, Ed25519, DSA, JWT RS256/ES256) -> ML-DSA-65 primary, SLH-DSA-SHA2-128s conservative
+  - Keygen -> No pqc_algorithm or fips_standard; purpose must be determined from related findings
   - Classical-weak (MD5, SHA-1, 3DES, deprecated TLS) -> classical replacements (never PQC)
   - AES-128 -> AES-256 (Grover symmetric margin defense)
   - Adequate quantum margin (AES-256, ChaCha20, SHA-256 preimage, HS256) -> no migration required
-- library_verified is False everywhere per Rule 10
+- Wording: RSA via factoring; DH, ECDH, and ECDSA via discrete logarithms
+- Priority tiers: signatures and keygen default to medium; key exchange / encryption stay high
+- candidate_libraries is a list; library_verified is False everywhere
 - Validation against synthetic scan ground truth (sample_repos/expected_recommendations.json)
 - Strict compliance: complete absence of prohibited terms 'safe' and 'secure'
 """
@@ -17,12 +20,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
 from app.models.finding import Operation, RiskClass
-from app.models.recommendation import FIPSStandard, Recommendation
+from app.models.recommendation import FIPSStandard, PriorityTier, Recommendation
 from app.recommend import generate_recommendations, recommend_for_finding
 
 
@@ -65,17 +68,16 @@ def test_recommendations_against_synthetic_expected_file():
         assert rec.hybrid == expected["hybrid"], f"Mismatch at finding {i+1} hybrid flag"
         assert rec.hybrid_reason == expected["hybrid_reason"], f"Mismatch at finding {i+1} hybrid_reason"
         assert rec.library_verified is False
-        assert rec.library == expected["library"]
+        assert rec.candidate_libraries == expected["candidate_libraries"]
+        assert rec.candidate_libraries_notice == expected["candidate_libraries_notice"]
 
 
 def test_key_exchange_maps_to_ml_kem_with_hybrid_flag():
-    """Verify key exchange operations (DH, ECDH, X25519) map to FIPS 203 ML-KEM with hybrid enabled."""
+    """Verify key exchange operations (DH, ECDH, X25519) map to FIPS 203 ML-KEM-768 with hybrid enabled."""
     kex_cases = [
         {"algorithm": "ECDH", "operation": "key-exchange", "risk_class": "quantum_vulnerable"},
         {"algorithm": "DH", "operation": "key-exchange", "risk_class": "quantum_vulnerable"},
         {"algorithm": "X25519", "operation": "key-exchange", "risk_class": "quantum_vulnerable"},
-        {"algorithm": "DH", "operation": "keygen", "risk_class": "quantum_vulnerable"},
-        {"algorithm": "X25519", "operation": "keygen", "risk_class": "quantum_vulnerable"},
     ]
 
     for case in kex_cases:
@@ -85,12 +87,14 @@ def test_key_exchange_maps_to_ml_kem_with_hybrid_flag():
         assert rec.hybrid is True
         assert len(rec.hybrid_reason) > 0
         assert "hybrid" in rec.hybrid_reason.lower()
+        assert "may be required" in rec.hybrid_reason.lower()
         assert rec.library_verified is False
         assert rec.conservative_algorithm is None
+        assert rec.candidate_libraries == ["liboqs-python"]
 
 
 def test_rsa_encryption_maps_to_kem_plus_symmetric_not_direct_swap():
-    """Verify RSA encryption/decryption maps to KEM + symmetric with explicit explanation it is not a direct swap."""
+    """Verify RSA encryption/decryption maps to KEM plus symmetric encryption with explicit explanation it is not a direct swap."""
     for op in ("encrypt", "decrypt"):
         finding = {
             "algorithm": "RSA",
@@ -99,21 +103,20 @@ def test_rsa_encryption_maps_to_kem_plus_symmetric_not_direct_swap():
         }
         rec = recommend_for_finding(finding)
         assert rec.fips_standard == FIPSStandard.ML_KEM
-        assert "ML-KEM" in rec.pqc_algorithm
-        assert "AES-256-GCM" in rec.pqc_algorithm
+        assert rec.pqc_algorithm == "KEM plus symmetric encryption (hybrid public-key encryption), not a direct swap"
         assert rec.hybrid is True
-        assert "not a direct" in rec.rationale.lower()
-        assert "kem-dem" in rec.hybrid_reason.lower() or "kem" in rec.hybrid_reason.lower()
+        assert "not a direct swap" in rec.rationale.lower()
+        assert "factoring" in rec.rationale.lower()
         assert rec.library_verified is False
+        assert rec.candidate_libraries == ["liboqs-python"]
 
 
 def test_signatures_map_to_ml_dsa_with_slh_dsa_conservative_option():
-    """Verify digital signature operations map to FIPS 204 ML-DSA with FIPS 205 SLH-DSA conservative option."""
+    """Verify digital signature operations map to FIPS 204 ML-DSA-65 with FIPS 205 SLH-DSA-SHA2-128s conservative option."""
     signature_cases = [
         {"algorithm": "RSA", "operation": "sign", "risk_class": "quantum_vulnerable"},
         {"algorithm": "ECDSA", "operation": "sign", "risk_class": "quantum_vulnerable"},
         {"algorithm": "Ed25519", "operation": "sign", "risk_class": "quantum_vulnerable"},
-        {"algorithm": "Ed25519", "operation": "keygen", "risk_class": "quantum_vulnerable"},
         {"algorithm": "DSA", "operation": "sign", "risk_class": "quantum_vulnerable"},
         {"algorithm": "RS256", "operation": "sign", "risk_class": "quantum_vulnerable"},
         {"algorithm": "ES256", "operation": "verify", "risk_class": "quantum_vulnerable"},
@@ -124,23 +127,52 @@ def test_signatures_map_to_ml_dsa_with_slh_dsa_conservative_option():
         assert rec.fips_standard == FIPSStandard.ML_DSA
         assert rec.pqc_algorithm == "ML-DSA-65"
         assert rec.conservative_fips == FIPSStandard.SLH_DSA
-        assert rec.conservative_algorithm == "SLH-DSA-128s"
+        assert rec.conservative_algorithm == "SLH-DSA-SHA2-128s"
         assert rec.hybrid is True
-        assert "composite" in rec.hybrid_reason.lower() or "dual" in rec.hybrid_reason.lower()
+        assert "may be needed" in rec.hybrid_reason.lower()
+        assert "not currently standardized by nist" in rec.hybrid_reason.lower()
+        assert rec.priority == PriorityTier.MEDIUM
+        assert rec.library_verified is False
+        assert rec.candidate_libraries == ["liboqs-python"]
+
+
+def test_keygen_operations_do_not_assign_pqc_algorithm_or_fips():
+    """Verify keygen operations do not assign pqc_algorithm or fips_standard per Rule 3."""
+    keygen_cases = [
+        {"algorithm": "RSA", "operation": "keygen", "risk_class": "quantum_vulnerable"},
+        {"algorithm": "ECDSA/ECDH", "operation": "keygen", "risk_class": "quantum_vulnerable"},
+        {"algorithm": "DH", "operation": "keygen", "risk_class": "quantum_vulnerable"},
+        {"algorithm": "Ed25519", "operation": "keygen", "risk_class": "quantum_vulnerable"},
+        {"algorithm": "X25519", "operation": "keygen", "risk_class": "quantum_vulnerable"},
+    ]
+
+    for case in keygen_cases:
+        rec = recommend_for_finding(case)
+        assert rec.pqc_algorithm is None
+        assert rec.fips_standard is None
+        assert rec.conservative_algorithm is None
+        assert rec.conservative_fips is None
+        assert "purpose" in rec.rationale.lower()
+        assert "same file" in rec.rationale.lower()
+        assert rec.priority == PriorityTier.MEDIUM
+        assert rec.hybrid is True
+        assert "may be needed" in rec.hybrid_reason.lower()
+        assert "not currently standardized by nist" in rec.hybrid_reason.lower()
+        assert rec.candidate_libraries == ["liboqs-python"]
         assert rec.library_verified is False
 
 
 def test_classical_weak_maps_to_classical_replacements_never_pqc():
     """Verify classical weak findings (MD5, SHA-1, 3DES, deprecated TLS) map to classical replacements, never PQC."""
     weak_cases = [
-        ({"algorithm": "MD5", "operation": "hash", "risk_class": "classical_weak"}, "SHA-256"),
-        ({"algorithm": "SHA-1", "operation": "hash", "risk_class": "classical_weak"}, "SHA-256"),
-        ({"algorithm": "3DES", "operation": "encrypt", "risk_class": "classical_weak"}, "AES-256-GCM"),
-        ({"algorithm": "TLSv1", "operation": "tls-config", "risk_class": "classical_weak"}, "TLS 1.3"),
-        ({"algorithm": "SSLv23", "operation": "tls-config", "risk_class": "classical_weak"}, "TLS 1.3"),
+        ({"algorithm": "MD5", "operation": "hash", "risk_class": "classical_weak"}, "SHA-256", ["hashlib"]),
+        ({"algorithm": "SHA-1", "operation": "hash", "risk_class": "classical_weak"}, "SHA-256", ["hashlib"]),
+        ({"algorithm": "3DES", "operation": "encrypt", "risk_class": "classical_weak"}, "AES-256-GCM", ["cryptography"]),
+        ({"algorithm": "TLSv1", "operation": "tls-config", "risk_class": "classical_weak"}, "TLS 1.3", ["ssl"]),
+        ({"algorithm": "SSLv23", "operation": "tls-config", "risk_class": "classical_weak"}, "TLS 1.3", ["ssl"]),
     ]
 
-    for case, expected_classical in weak_cases:
+    for case, expected_classical, expected_libs in weak_cases:
         rec = recommend_for_finding(case)
         assert rec.pqc_algorithm is None, f"Expected no PQC algorithm for classical weak {case['algorithm']}"
         assert rec.fips_standard is None
@@ -148,8 +180,28 @@ def test_classical_weak_maps_to_classical_replacements_never_pqc():
         assert rec.conservative_fips is None
         assert rec.classical_replacement == expected_classical
         assert rec.hybrid is False
+        assert rec.candidate_libraries == expected_libs
         assert rec.library_verified is False
         assert "classical" in rec.rationale.lower()
+
+
+def test_wording_rsa_factoring_dh_ecdh_discrete_logs():
+    """Verify exact wording: RSA is vulnerable via factoring; DH, ECDH and ECDSA via discrete logarithms."""
+    rsa_sign = recommend_for_finding({"algorithm": "RSA", "operation": "sign", "risk_class": "quantum_vulnerable"})
+    assert "factoring" in rsa_sign.rationale.lower()
+    assert "discrete logarithm" not in rsa_sign.rationale.lower()
+
+    rsa_enc = recommend_for_finding({"algorithm": "RSA", "operation": "encrypt", "risk_class": "quantum_vulnerable"})
+    assert "factoring" in rsa_enc.rationale.lower()
+
+    rsa_keygen = recommend_for_finding({"algorithm": "RSA", "operation": "keygen", "risk_class": "quantum_vulnerable"})
+    assert "factoring" in rsa_keygen.rationale.lower()
+
+    ecdh_kex = recommend_for_finding({"algorithm": "ECDH", "operation": "key-exchange", "risk_class": "quantum_vulnerable"})
+    assert "discrete logarithms" in ecdh_kex.rationale.lower()
+
+    ecdsa_sign = recommend_for_finding({"algorithm": "ECDSA", "operation": "sign", "risk_class": "quantum_vulnerable"})
+    assert "discrete logarithms" in ecdsa_sign.rationale.lower()
 
 
 def test_aes_128_maps_to_aes_256():
@@ -165,6 +217,7 @@ def test_aes_128_maps_to_aes_256():
     assert rec.classical_replacement == "AES-256-GCM"
     assert "grover" in rec.rationale.lower()
     assert rec.hybrid is False
+    assert rec.candidate_libraries == ["cryptography"]
     assert rec.library_verified is False
 
 
@@ -183,6 +236,7 @@ def test_no_known_quantum_risk_findings():
         assert rec.fips_standard is None
         assert rec.classical_replacement is None
         assert rec.hybrid is False
+        assert rec.candidate_libraries == []
         assert rec.library_verified is False
         assert "no algorithm migration required" in rec.rationale.lower()
 
@@ -193,10 +247,10 @@ def test_never_recommend_by_name_similarity():
     rsa_sign = recommend_for_finding({"algorithm": "RSA", "operation": "sign", "risk_class": "quantum_vulnerable"})
     assert rsa_sign.fips_standard == FIPSStandard.ML_DSA
 
-    # RSA used for encryption -> ML-KEM + AES-256-GCM
+    # RSA used for encryption -> KEM plus symmetric encryption
     rsa_enc = recommend_for_finding({"algorithm": "RSA", "operation": "encrypt", "risk_class": "quantum_vulnerable"})
     assert rsa_enc.fips_standard == FIPSStandard.ML_KEM
-    assert "AES-256-GCM" in rsa_enc.pqc_algorithm
+    assert "hybrid public-key encryption" in rsa_enc.pqc_algorithm
 
     # Ensure different operations on the same algorithm name get different recommendations
     assert rsa_sign.pqc_algorithm != rsa_enc.pqc_algorithm
