@@ -58,6 +58,25 @@ HASHLIB_METHODS: Final[frozenset[str]] = frozenset(
     }
 )
 
+# Set of known cryptography key loading functions from serialization
+KEY_LOAD_FUNCTIONS: Final[frozenset[str]] = frozenset(
+    {
+        "load_pem_private_key",
+        "load_der_private_key",
+        "load_ssh_private_key",
+        "load_pem_public_key",
+        "load_der_public_key",
+    }
+)
+
+# Set of known cryptography certificate loading functions from x509
+CERT_LOAD_FUNCTIONS: Final[frozenset[str]] = frozenset(
+    {
+        "load_pem_x509_certificate",
+        "load_der_x509_certificate",
+    }
+)
+
 
 class PythonASTVisitor(ast.NodeVisitor):
     """AST visitor that resolves imports and detects cryptographic operations."""
@@ -147,13 +166,40 @@ class PythonASTVisitor(ast.NodeVisitor):
                         )
 
         # Track assignments to help type/call inference
+        for target in node.targets:
+            target_name = self._get_name_id(target)
+            if not target_name:
+                continue
+
+            # Check if assigned value is an RSA padding call or attribute
+            if self._is_cryptography_padding_node(node.value):
+                self.scope_vars[target_name] = {
+                    "type": "rsa_padding",
+                    "imported": self._is_cryptography_imported("padding") or self._is_cryptography_imported("asymmetric"),
+                }
+            # Check if assigned value is ECDSA algorithm
+            elif self._is_ecdsa_node(node.value):
+                self.scope_vars[target_name] = {
+                    "type": "ecdsa_algorithm",
+                    "imported": self._is_cryptography_imported("ec"),
+                }
+
         if isinstance(node.value, ast.Call):
             call = node.value
             target_name = self._get_name_id(node.targets[0]) if node.targets else None
 
-            # Case: parameters = dh.generate_parameters(generator=2, key_size=2048)
+            # Case: key = rsa.generate_private_key(...)
             resolved_func = self._resolve_target(call.func)
-            if "dh.generate_parameters" in resolved_func or (
+            resolved_base = self._resolve_target(call.func.value) if isinstance(call.func, ast.Attribute) else ""
+            if getattr(call.func, "attr", "") == "generate_private_key" and ("rsa" in resolved_base.lower() or "rsa" in resolved_func.lower()):
+                if target_name:
+                    self.scope_vars[target_name] = {
+                        "type": "rsa_key",
+                        "imported": self._is_cryptography_imported("rsa"),
+                    }
+
+            # Case: parameters = dh.generate_parameters(generator=2, key_size=2048)
+            elif "dh.generate_parameters" in resolved_func or (
                 isinstance(call.func, ast.Attribute) and call.func.attr == "generate_parameters"
             ):
                 key_size = self._extract_keyword_int(call, "key_size") or 2048
@@ -233,9 +279,118 @@ class PythonASTVisitor(ast.NodeVisitor):
                 attr_name = resolved_target.split(".", 1)[1]
                 self._handle_hashlib_call(node, attr_name, base_name="")
 
+    def _is_cryptography_padding_node(self, node: ast.AST) -> bool:
+        """
+        Check if an AST node is a Call or Attribute resolving to cryptography padding module:
+        padding.PSS, padding.PKCS1v15, padding.OAEP.
+        """
+        if isinstance(node, ast.Call):
+            resolved = self._resolve_target(node.func)
+            if any(resolved.endswith(f".{name}") or resolved == name for name in ("PSS", "PKCS1v15", "OAEP")):
+                if (
+                    "cryptography" in resolved
+                    or self._is_cryptography_imported("padding")
+                    or self._is_cryptography_imported("asymmetric")
+                ):
+                    return True
+        elif isinstance(node, ast.Attribute):
+            resolved = self._resolve_target(node)
+            if any(resolved.endswith(f".{name}") or resolved == name for name in ("PSS", "PKCS1v15", "OAEP")):
+                if (
+                    "cryptography" in resolved
+                    or self._is_cryptography_imported("padding")
+                    or self._is_cryptography_imported("asymmetric")
+                ):
+                    return True
+        return False
+
+    def _is_rsa_padding_arg(self, arg: ast.AST) -> bool:
+        """
+        A padding argument counts only if it is a call or attribute that resolves to the
+        cryptography padding module (padding.PSS, padding.PKCS1v15, padding.OAEP),
+        or a Name assigned in the same scope from such a call.
+        """
+        if self._is_cryptography_padding_node(arg):
+            return True
+        if isinstance(arg, ast.Name):
+            var_info = self.scope_vars.get(arg.id, {})
+            if var_info.get("type") == "rsa_padding":
+                return True
+        return False
+
+    def _is_ecdsa_node(self, node: ast.AST) -> bool:
+        """Check if an AST node resolves to cryptography ec.ECDSA."""
+        if isinstance(node, ast.Call):
+            resolved = self._resolve_target(node.func)
+            if resolved.endswith(".ECDSA") or resolved == "ECDSA" or getattr(node.func, "attr", None) == "ECDSA":
+                if "cryptography" in resolved or self._is_cryptography_imported("ec") or self._is_cryptography_imported("asymmetric"):
+                    return True
+        elif isinstance(node, ast.Attribute):
+            resolved = self._resolve_target(node)
+            if resolved.endswith(".ECDSA") or resolved == "ECDSA" or node.attr == "ECDSA":
+                if "cryptography" in resolved or self._is_cryptography_imported("ec") or self._is_cryptography_imported("asymmetric"):
+                    return True
+        elif isinstance(node, ast.Name):
+            var_info = self.scope_vars.get(node.id, {})
+            if var_info.get("type") == "ecdsa_algorithm":
+                return True
+        return False
+
     def _handle_cryptography_call(self, node: ast.Call) -> bool:
         attr_name = getattr(node.func, "attr", None)
         resolved_func = self._resolve_target(node.func)
+
+        # --- 0. Key and Certificate Loading (Operation.KEY_LOAD) ---
+        func_name = resolved_func.split(".")[-1]
+        if func_name in KEY_LOAD_FUNCTIONS:
+            # Must resolve to cryptography serialization module
+            if (
+                "cryptography" in resolved_func
+                and "serialization" in resolved_func
+            ) or (
+                self._is_cryptography_imported("serialization")
+                and (resolved_func.startswith("cryptography.") or "serialization" in resolved_func)
+            ):
+                for arg in node.args:
+                    if isinstance(arg, ast.Call):
+                        self.handled_call_nodes.add(id(arg))
+                self._emit_finding(
+                    node=node,
+                    algorithm="unknown (loaded key)",
+                    api_or_library="cryptography",
+                    operation=Operation.KEY_LOAD,
+                    risk_class=RiskClass.UNKNOWN,
+                    explanation="The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. The algorithm cannot be determined statically.",
+                    remediation="Inspect loaded key file to determine key type (RSA, EC, etc.) and migrate if quantum-vulnerable.",
+                    confidence=Confidence.POTENTIAL,
+                    parameters={},
+                )
+                return True
+
+        if func_name in CERT_LOAD_FUNCTIONS:
+            # Must resolve to cryptography x509 module
+            if (
+                "cryptography" in resolved_func
+                and "x509" in resolved_func
+            ) or (
+                self._is_cryptography_imported("x509")
+                and (resolved_func.startswith("cryptography.") or "x509" in resolved_func)
+            ):
+                for arg in node.args:
+                    if isinstance(arg, ast.Call):
+                        self.handled_call_nodes.add(id(arg))
+                self._emit_finding(
+                    node=node,
+                    algorithm="unknown (certificate)",
+                    api_or_library="cryptography",
+                    operation=Operation.KEY_LOAD,
+                    risk_class=RiskClass.UNKNOWN,
+                    explanation="The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. The algorithm cannot be determined statically.",
+                    remediation="Inspect certificate to determine key type (RSA, EC, etc.) and migrate if quantum-vulnerable.",
+                    confidence=Confidence.POTENTIAL,
+                    parameters={},
+                )
+                return True
 
         # --- A. generate_private_key (RSA, EC, DH) ---
         if attr_name == "generate_private_key":
@@ -329,59 +484,75 @@ class PythonASTVisitor(ast.NodeVisitor):
                 )
                 return True
 
-        # --- C. sign (RSA, ECDSA, Ed25519) ---
-        if attr_name == "sign":
+        # --- C. sign / verify (RSA, ECDSA, Ed25519) ---
+        if attr_name in ("sign", "verify"):
+            op = Operation.SIGN if attr_name == "sign" else Operation.VERIFY
             for arg in node.args:
                 if isinstance(arg, ast.Call):
                     self.handled_call_nodes.add(id(arg))
-            arg_str = self._node_to_string(node)
             base_var = self._get_name_id(node.func.value)
             var_info = self.scope_vars.get(base_var, {})
 
-            # ECDSA
-            if "ECDSA" in arg_str:
-                imported = self._is_cryptography_imported("ec")
-                self._emit_finding(
-                    node=node,
-                    algorithm="ECDSA",
-                    api_or_library="cryptography",
-                    operation=Operation.SIGN,
-                    risk_class=RiskClass.QUANTUM_VULNERABLE,
-                    explanation="ECDSA digital signature generation is vulnerable to Shor's algorithm.",
-                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
-                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
-                )
-                return True
+            # 1. RSA: detected if any argument is an RSA padding argument
+            has_rsa_padding = any(self._is_rsa_padding_arg(arg) for arg in node.args)
+            if not has_rsa_padding:
+                has_rsa_padding = any(self._is_rsa_padding_arg(kw.value) for kw in node.keywords)
 
-            # RSA
-            if "PSS" in arg_str or "PKCS1" in arg_str or "padding" in arg_str:
-                imported = self._is_cryptography_imported("padding") or self._is_cryptography_imported("asymmetric")
+            if has_rsa_padding:
+                imported = (
+                    self._is_cryptography_imported("padding")
+                    or self._is_cryptography_imported("asymmetric")
+                    or self._is_cryptography_imported("rsa")
+                    or var_info.get("type") == "rsa_key"
+                )
+                action_text = "generation" if op == Operation.SIGN else "verification"
                 self._emit_finding(
                     node=node,
                     algorithm="RSA",
                     api_or_library="cryptography",
-                    operation=Operation.SIGN,
+                    operation=op,
                     risk_class=RiskClass.QUANTUM_VULNERABLE,
-                    explanation="RSA digital signature generation is quantum-vulnerable.",
+                    explanation=f"RSA digital signature {action_text} is quantum-vulnerable.",
                     remediation="Replace with FIPS 204 ML-DSA or FIPS 205 SLH-DSA signatures.",
                     confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
                 )
                 return True
 
-            # Ed25519
+            # 2. ECDSA: detected if any argument is an ECDSA algorithm node
+            has_ecdsa = any(self._is_ecdsa_node(arg) for arg in node.args)
+            if not has_ecdsa:
+                has_ecdsa = any(self._is_ecdsa_node(kw.value) for kw in node.keywords)
+
+            if has_ecdsa:
+                imported = self._is_cryptography_imported("ec") or self._is_cryptography_imported("asymmetric")
+                action_text = "generation is vulnerable" if op == Operation.SIGN else "verification is vulnerable"
+                self._emit_finding(
+                    node=node,
+                    algorithm="ECDSA",
+                    api_or_library="cryptography",
+                    operation=op,
+                    risk_class=RiskClass.QUANTUM_VULNERABLE,
+                    explanation=f"ECDSA digital signature {action_text} to Shor's algorithm.",
+                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
+                )
+                return True
+
+            # 3. Ed25519
             if (
                 var_info.get("type") == "ed25519_key"
                 or "ed25519" in base_var.lower()
-                or (self._is_cryptography_imported("ed25519") and len(node.args) == 1)
+                or (self._is_cryptography_imported("ed25519") and (len(node.args) == 1 if op == Operation.SIGN else len(node.args) == 2))
             ):
                 imported = var_info.get("imported", False) or self._is_cryptography_imported("ed25519")
+                action_text = "signing" if op == Operation.SIGN else "verification"
                 self._emit_finding(
                     node=node,
                     algorithm="Ed25519",
                     api_or_library="cryptography",
-                    operation=Operation.SIGN,
+                    operation=op,
                     risk_class=RiskClass.QUANTUM_VULNERABLE,
-                    explanation="Ed25519 digital signature signing is quantum-vulnerable.",
+                    explanation=f"Ed25519 digital signature {action_text} is quantum-vulnerable.",
                     remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
                     confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
                     parameters={"curve": "Ed25519"},

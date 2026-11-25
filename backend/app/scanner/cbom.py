@@ -37,6 +37,8 @@ _OPERATION_TO_CRYPTO_FUNCTIONS: dict[str, list[str]] = {
 # ("drbg", "mac", "block-cipher", "stream-cipher", "signature", "hash",
 #  "pke", "xof", "kdf", "key-agree", "kem", "ae", "combiner", "other", "unknown")
 def _determine_primitive(operation: str, algorithm: str) -> str | None:
+    if operation == "key-load" or algorithm.strip().lower().startswith("unknown"):
+        return "unknown"
     if operation == "hash":
         return "hash"
     if operation in ("sign", "verify"):

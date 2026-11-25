@@ -97,7 +97,7 @@ def calculate_priority(
         )
 
     # Rule R1: Unknown or unclassified findings must not be "low"; use "review" tier with reason "needs review"
-    if risk_norm == "unknown" or conf_norm == "unknown":
+    if risk_norm == "unknown" or conf_norm == "unknown" or op_norm == "key-load":
         return PriorityResult(
             tier=PriorityTier.REVIEW,
             reason="needs review",

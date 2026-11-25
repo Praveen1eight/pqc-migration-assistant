@@ -413,10 +413,29 @@
   - Added unit tests `test_sign_with_key_parameter_known_false_negative` and `test_sign_with_separate_padding_variable_known_false_negative` in [`tests/test_python_adapter.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_python_adapter.py), marked as `@pytest.mark.xfail(strict=True)`.
   - Test suite passes with 218 passed, 2 xfailed.
 
+- **Step 6 — Scanner AST Padding Resolution & Key/Certificate Loading Detection (`python_adapter.py`, `models/finding.py`, `recommend/priority.py`, `recommend/engine.py`)**:
+  - **AST Padding Resolution**:
+    - Replaced argument substring check (`"PSS"`, `"PKCS1"`, `"padding"` in `arg_str`) with AST resolution in `backend/app/scanner/adapters/python_adapter.py`.
+    - Added AST helpers `_is_cryptography_padding_node`, `_is_rsa_padding_arg`, and `_is_ecdsa_node`.
+    - Tracked assignments in `visit_Assign` for variables resolving to cryptography padding (`padding.PSS`, `padding.PKCS1v15`, `padding.OAEP`) in the same scope.
+    - Added trap tests verifying that a variable named `padding_bytes`, literal string `"PSS"`, and docstrings mentioning padding produce NO sign findings.
+    - Updated test case with locally created key + padding variable + sign (`test_sign_with_separate_padding_variable_and_local_key`); verified it reports RSA sign confirmed and removed its xfail.
+    - Kept `@pytest.mark.xfail(strict=True)` for the key-as-parameter case (`test_sign_with_key_parameter_known_false_negative`).
+  - **Key and Certificate Loading Detection**:
+    - Added `Operation.KEY_LOAD = "key-load"` to `Operation` enum in `backend/app/models/finding.py`.
+    - Verified `FindingTable` persistence compatibility (`operation: Mapped[str] = mapped_column(String(50))`).
+    - Added detection for 5 serialization loaders (`load_pem_private_key`, `load_der_private_key`, `load_ssh_private_key`, `load_pem_public_key`, `load_der_public_key`) and 2 x509 cert loaders (`load_pem_x509_certificate`, `load_der_x509_certificate`), including aliases and from-imports.
+    - Reported findings: algorithm `"unknown (loaded key)"` or `"unknown (certificate)"`, operation `Operation.KEY_LOAD`, risk class `RiskClass.UNKNOWN`, confidence `Confidence.POTENTIAL`, explanation `"The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. The algorithm cannot be determined statically."`
+    - Mapped `Operation.KEY_LOAD` to priority tier `"review"` with reason `"needs review"` in `backend/app/recommend/priority.py`.
+    - Added recommendation mapping in `backend/app/recommend/engine.py` with `candidate_libraries=["cryptography"]`, `library_verified=False`.
+    - Added test suite with fixtures, golden entries, and trap test (`test_locally_defined_load_pem_private_key_trap`) verifying that local functions without cryptography imports do not match.
+  - Updated [`docs/scanner-limitations.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/docs/scanner-limitations.md) and tests in `tests/test_python_adapter.py` and `tests/test_models.py`.
+  - Full test suite passes: 223 passed, 1 xfailed.
+
 ---
 
 ## Current Step
-**Phase 3: Step 5 completed (Known False Negatives Evaluation & Documentation)**
+**Phase 3: Step 6 completed (AST Padding Resolution & Key/Cert Loading Detection)**
 
 ---
 

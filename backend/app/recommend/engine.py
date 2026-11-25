@@ -328,7 +328,24 @@ def recommend_for_finding(finding: Any) -> Recommendation:
         )
 
     # -------------------------------------------------------------------------
-    # 8. Fallback
+    # 8. Key and Certificate Loading (Operation.KEY_LOAD)
+    # -------------------------------------------------------------------------
+    if operation in (Operation.KEY_LOAD, "key-load"):
+        return _build_rec(
+            pqc_algorithm=None,
+            fips_standard=None,
+            conservative_algorithm=None,
+            conservative_fips=None,
+            classical_replacement=None,
+            rationale="Determine the key type first; no post-quantum replacement can be chosen until then.",
+            hybrid=False,
+            hybrid_reason="",
+            candidate_libraries=[],
+            library_verified=False,
+        )
+
+    # -------------------------------------------------------------------------
+    # 9. Fallback
     # -------------------------------------------------------------------------
     return _build_rec(
         pqc_algorithm=None,

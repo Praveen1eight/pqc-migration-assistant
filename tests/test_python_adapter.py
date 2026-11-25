@@ -707,23 +707,17 @@ def sign_data(key, data, pad):
     assert any(f.operation == Operation.SIGN for f in findings)
 
 
-@pytest.mark.xfail(
-    reason="Known false negative: padding constructed in a separate variable fails call argument string check; produces 0 findings for sign",
-    strict=True,
-)
-def test_sign_with_separate_padding_variable_known_false_negative(tmp_path: Path):
+def test_sign_with_separate_padding_variable_and_local_key(tmp_path: Path):
     """
-    Test a function where padding is built in a separate variable.
-
-    Demonstrates known false negative: the adapter inspects immediate call arguments of .sign()
-    for 'PSS', 'PKCS1', or 'padding'. When padding is assigned to a separate variable (e.g. 'pad'),
-    the call argument is only the identifier 'pad', so the adapter produces nothing for the sign call.
+    Test RSA sign where key is created locally and padding is built in a separate variable.
+    Must now be reported as RSA sign, confirmed (no longer a false negative).
     """
     code = """
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 
-def sign_payload(key, data):
+def sign_payload(data):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pad = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH)
     return key.sign(data, pad, hashes.SHA256())
 """
@@ -733,9 +727,181 @@ def sign_payload(key, data):
     adapter = PythonLanguageAdapter()
     findings = adapter.extract_crypto_operations(test_file)
 
-    # Currently reports nothing (0 findings). Test asserts expected detection and is marked xfail.
-    assert len(findings) >= 1
-    assert any(f.operation == Operation.SIGN for f in findings)
+    sign_findings = [f for f in findings if f.operation == Operation.SIGN]
+    assert len(sign_findings) == 1
+    sign_finding = sign_findings[0]
+    assert sign_finding.algorithm == "RSA"
+    assert sign_finding.api_or_library == "cryptography"
+    assert sign_finding.confidence == Confidence.CONFIRMED
+    assert sign_finding.risk_class == RiskClass.QUANTUM_VULNERABLE
+
+
+def test_rsa_sign_ast_padding_traps(tmp_path: Path):
+    """
+    Trap tests for AST padding resolution:
+    - Variable named 'padding_bytes' (not resolving to cryptography padding)
+    - String 'PSS' in a literal
+    - Docstring mentioning padding
+    All must produce NO sign finding.
+    """
+    code = """
+from cryptography.hazmat.primitives import hashes
+
+def trap_func(key, data):
+    '''This function uses padding.PSS with SHA256 in comments/docstring.'''
+    padding_bytes = b"non_crypto_padding_material"
+    msg = "PSS string literal"
+    # Even if key.sign is called with padding_bytes or literal, no sign finding should occur
+    return key.sign(data, padding_bytes)
+"""
+    test_file = tmp_path / "sign_traps.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    sign_findings = [f for f in findings if f.operation == Operation.SIGN]
+    assert len(sign_findings) == 0
+
+
+def test_key_and_certificate_loading(tmp_path: Path):
+    """
+    Verify detection of serialization key loaders and x509 certificate loaders:
+    - serialization.load_pem_private_key
+    - load_der_private_key
+    - load_ssh_private_key
+    - load_pem_public_key
+    - load_der_public_key
+    - x509.load_pem_x509_certificate
+    - load_der_x509_certificate
+    Including aliases and from-imports.
+    Report each as one finding:
+    algorithm "unknown (loaded key)" or "unknown (certificate)",
+    operation key-load, risk_class unknown, confidence potential,
+    explanation "The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. The algorithm cannot be determined statically.",
+    priority tier "review".
+    """
+    from app.recommend.priority import calculate_priority, PriorityTier
+
+    code = """
+import cryptography.hazmat.primitives.serialization as ser
+from cryptography.hazmat.primitives.serialization import (
+    load_der_private_key,
+    load_ssh_private_key,
+    load_pem_public_key as pem_pub_loader,
+    load_der_public_key,
+)
+from cryptography import x509
+from cryptography.x509 import load_der_x509_certificate as der_cert_loader
+
+def load_keys_and_certs(pem_data, der_data, ssh_data, cert_pem, cert_der):
+    k1 = ser.load_pem_private_key(pem_data, password=None)
+    k2 = load_der_private_key(der_data, password=None)
+    k3 = load_ssh_private_key(ssh_data, password=None)
+    k4 = pem_pub_loader(pem_data)
+    k5 = load_der_public_key(der_data)
+    c1 = x509.load_pem_x509_certificate(cert_pem)
+    c2 = der_cert_loader(cert_der)
+    return k1, k2, k3, k4, k5, c1, c2
+"""
+    test_file = tmp_path / "load_keys.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 7
+
+    golden_entries = [
+        {"algorithm": "unknown (loaded key)", "evidence_contains": "ser.load_pem_private_key"},
+        {"algorithm": "unknown (loaded key)", "evidence_contains": "load_der_private_key"},
+        {"algorithm": "unknown (loaded key)", "evidence_contains": "load_ssh_private_key"},
+        {"algorithm": "unknown (loaded key)", "evidence_contains": "pem_pub_loader"},
+        {"algorithm": "unknown (loaded key)", "evidence_contains": "load_der_public_key"},
+        {"algorithm": "unknown (certificate)", "evidence_contains": "x509.load_pem_x509_certificate"},
+        {"algorithm": "unknown (certificate)", "evidence_contains": "der_cert_loader"},
+    ]
+
+    expected_explanation = (
+        "The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. "
+        "The algorithm cannot be determined statically."
+    )
+
+    for finding, golden in zip(findings, golden_entries):
+        assert finding.algorithm == golden["algorithm"]
+        assert finding.operation == Operation.KEY_LOAD
+        assert finding.risk_class == RiskClass.UNKNOWN
+        assert finding.confidence == Confidence.POTENTIAL
+        assert golden["evidence_contains"] in finding.evidence
+        assert finding.explanation == expected_explanation
+
+        # Priority tier must be "review"
+        priority_res = calculate_priority(
+            operation=finding.operation.value,
+            risk_class=finding.risk_class.value,
+            confidence=finding.confidence.value,
+            file_path="src/loaders.py",
+            algorithm=finding.algorithm,
+        )
+        assert priority_res.tier == PriorityTier.REVIEW
+        assert priority_res.reason == "needs review"
+
+
+def test_locally_defined_load_pem_private_key_trap(tmp_path: Path):
+    """
+    Trap test: A locally defined function named load_pem_private_key
+    (without cryptography import) must NOT match.
+    """
+    code = """
+def load_pem_private_key(file_path):
+    # Locally defined helper function, does not use cryptography
+    return file_path
+
+def main():
+    k = load_pem_private_key("my_key.pem")
+    return k
+"""
+    test_file = tmp_path / "trap_local_loader.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 0
+
+
+def test_rsa_verify_with_local_private_key_public_key(tmp_path: Path):
+    """
+    Verify RSA signature verification detection when public key is obtained from a locally
+    created private key: private_key.public_key().verify(...).
+    """
+    code = """
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives import hashes
+
+def verify_payload(signature, data):
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_key.public_key().verify(
+        signature,
+        data,
+        padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH),
+        hashes.SHA256(),
+    )
+"""
+    test_file = tmp_path / "rsa_verify.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    verify_findings = [f for f in findings if f.operation == Operation.VERIFY]
+    assert len(verify_findings) == 1
+    vf = verify_findings[0]
+    assert vf.algorithm == "RSA"
+    assert vf.api_or_library == "cryptography"
+    assert vf.operation == Operation.VERIFY
+    assert vf.risk_class == RiskClass.QUANTUM_VULNERABLE
+    assert vf.confidence == Confidence.CONFIRMED
 
 
 

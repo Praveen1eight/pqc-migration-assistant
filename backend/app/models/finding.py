@@ -41,6 +41,7 @@ class Confidence(StrEnum):
 
 class Operation(StrEnum):
     KEYGEN = "keygen"
+    KEY_LOAD = "key-load"
     SIGN = "sign"
     VERIFY = "verify"
     KEY_EXCHANGE = "key-exchange"

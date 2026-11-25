@@ -257,6 +257,29 @@ def test_never_recommend_by_name_similarity():
     assert rsa_sign.fips_standard != rsa_enc.fips_standard
 
 
+def test_key_load_recommendation():
+    """Verify key-load findings return empty candidate_libraries and the exact inspection rationale."""
+    expected_rationale = "Determine the key type first; no post-quantum replacement can be chosen until then."
+    for algo in ("unknown (loaded key)", "unknown (certificate)"):
+        rec = recommend_for_finding(
+            {
+                "algorithm": algo,
+                "operation": "key-load",
+                "risk_class": "unknown",
+                "confidence": "potential",
+            }
+        )
+        assert rec.pqc_algorithm is None
+        assert rec.fips_standard is None
+        assert rec.conservative_algorithm is None
+        assert rec.conservative_fips is None
+        assert rec.classical_replacement is None
+        assert rec.hybrid is False
+        assert rec.candidate_libraries == []
+        assert rec.library_verified is False
+        assert rec.rationale == expected_rationale
+
+
 def test_strict_compliance_no_safe_or_secure_labels():
     """Verify that prohibited terms 'safe' and 'secure' do not appear in expected recommendations or generated rationales."""
     expected_recs_path = Path("sample_repos/expected_recommendations.json")

@@ -379,3 +379,85 @@ def test_get_scan_risk_summary_with_findings(client: TestClient):
 
     # Check hybrid required
     assert summary["hybrid_required"] >= 3
+
+
+def test_key_and_cert_loading_end_to_end_api(client: TestClient):
+    """
+    Upload a zip with serialization.load_pem_private_key and x509.load_pem_x509_certificate.
+    Verify GET findings, recommendations, risk-summary, and CBOM export.
+    """
+    proj_resp = client.post("/api/v1/projects", json={"name": "Loader Review Project"})
+    assert proj_resp.status_code == 201
+    project_id = proj_resp.json()["id"]
+
+    zip_bytes = create_in_memory_zip({
+        "src/loader.py": (
+            "from cryptography.hazmat.primitives import serialization\n"
+            "from cryptography import x509\n"
+            "\n"
+            "def load_materials(key_pem: bytes, cert_pem: bytes):\n"
+            "    priv = serialization.load_pem_private_key(key_pem, password=None)\n"
+            "    cert = x509.load_pem_x509_certificate(cert_pem)\n"
+            "    return priv, cert\n"
+        ),
+    })
+
+    scan_resp = client.post(
+        f"/api/v1/projects/{project_id}/scans",
+        files={"file": ("loader.zip", zip_bytes, "application/zip")},
+    )
+    assert scan_resp.status_code == 201
+    scan_id = scan_resp.json()["id"]
+
+    # 1. GET /api/v1/findings
+    findings_resp = client.get(f"/api/v1/findings?scan_id={scan_id}")
+    assert findings_resp.status_code == 200
+    findings = findings_resp.json()
+    assert len(findings) == 2
+
+    algos = {f["algorithm"] for f in findings}
+    assert algos == {"unknown (loaded key)", "unknown (certificate)"}
+    for f in findings:
+        assert f["operation"] == "key-load"
+        assert f["risk_class"] == "unknown"
+        assert f["confidence"] == "potential"
+
+    # 2. GET /api/v1/scans/{id}/recommendations
+    recs_resp = client.get(f"/api/v1/scans/{scan_id}/recommendations")
+    assert recs_resp.status_code == 200
+    recs = recs_resp.json()
+    assert len(recs) == 2
+    for rec in recs:
+        assert rec["pqc_algorithm"] is None
+        assert rec["fips_standard"] is None
+        assert rec["priority"] == "review"
+        assert rec["candidate_libraries"] == []
+        assert rec["library_verified"] is False
+        assert rec["rationale"] == "Determine the key type first; no post-quantum replacement can be chosen until then."
+
+    # 3. GET /api/v1/scans/{id}/risk-summary
+    summary_resp = client.get(f"/api/v1/scans/{scan_id}/risk-summary")
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert summary["total_findings"] == 2
+    assert summary["by_risk_class"]["unknown"] == 2
+    assert summary["by_priority"]["review"] == 2
+    assert summary["by_operation"]["key-load"] == 2
+
+    # 4. GET /api/v1/scans/{id}/cbom
+    cbom_resp = client.get(f"/api/v1/scans/{scan_id}/cbom")
+    assert cbom_resp.status_code == 200
+    cbom = cbom_resp.json()
+    assert cbom["bomFormat"] == "CycloneDX"
+    assert cbom["specVersion"] == "1.6"
+    components = cbom["components"]
+    assert len(components) == 2
+    comp_names = {c["name"] for c in components}
+    assert comp_names == {"unknown (loaded key)", "unknown (certificate)"}
+    for comp in components:
+        assert comp["type"] == "cryptographic-asset"
+        algo_props = comp["cryptoProperties"]["algorithmProperties"]
+        assert algo_props.get("primitive") == "unknown"
+        assert "cryptoFunctions" not in algo_props
+        assert "curve" not in algo_props
+        assert "parameterSetIdentifier" not in algo_props

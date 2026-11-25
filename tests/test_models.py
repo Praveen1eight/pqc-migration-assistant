@@ -72,6 +72,53 @@ def test_finding_creation_and_defaults():
     assert finding.created_at.tzinfo == timezone.utc
 
 
+def test_operation_key_load_and_table_mapping():
+    """Verify Operation.KEY_LOAD enum value, Finding model instantiation, and FindingTable compatibility."""
+    from app.db.tables import FindingTable
+
+    assert Operation.KEY_LOAD == "key-load"
+    assert "key-load" in [op.value for op in Operation]
+
+    scan_id = uuid4()
+    finding = Finding(
+        scan_id=scan_id,
+        file_path="src/loaders.py",
+        line_number=15,
+        language="python",
+        algorithm="unknown (loaded key)",
+        api_or_library="cryptography",
+        operation=Operation.KEY_LOAD,
+        risk_class=RiskClass.UNKNOWN,
+        explanation="The key type (RSA, EC, Ed25519...) depends on the key file; inspect it. The algorithm cannot be determined statically.",
+        evidence="k = serialization.load_pem_private_key(data, password=None)",
+        remediation="Inspect loaded key file to determine key type.",
+        confidence=Confidence.POTENTIAL,
+    )
+    assert finding.operation == Operation.KEY_LOAD
+    assert finding.risk_class == RiskClass.UNKNOWN
+    assert finding.confidence == Confidence.POTENTIAL
+
+    # Verify FindingTable mapping
+    table_row = FindingTable(
+        scan_id=finding.scan_id,
+        file_path=finding.file_path,
+        line_number=finding.line_number,
+        language=finding.language,
+        algorithm=finding.algorithm,
+        api_or_library=finding.api_or_library,
+        operation=finding.operation.value,
+        risk_class=finding.risk_class.value,
+        explanation=finding.explanation,
+        evidence=finding.evidence,
+        remediation=finding.remediation,
+        confidence=finding.confidence.value,
+        parameters=finding.parameters,
+    )
+    assert table_row.operation == "key-load"
+    assert table_row.algorithm == "unknown (loaded key)"
+    assert table_row.risk_class == "unknown"
+
+
 def test_finding_supported_languages():
     expected_languages = {"python", "java", "javascript", "typescript"}
     assert {lang.value for lang in SupportedLanguage} == expected_languages
