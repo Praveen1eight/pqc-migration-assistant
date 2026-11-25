@@ -12,7 +12,7 @@ export function RiskAssessmentPage() {
       <EmptyState
         icon={AlertTriangle}
         title="No Vulnerability Data"
-        description="Findings will be classified into Quantum-Vulnerable (Shor), Classical-Weak, Quantum-Reduced-Margin, or No-Known-Quantum-Risk."
+        description="Findings will be classified into Quantum-Vulnerable (Shor), Classical-Weak, Quantum-Reduced-Margin, or No known quantum risk."
       />
     </div>
   )

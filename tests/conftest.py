@@ -70,8 +70,15 @@ def db_session() -> AsyncSession:
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """TestClient wired to FastAPI with get_db overridden to use SQLite."""
+    from app import config, database
+
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setattr(database, "async_session_factory", TestingSessionLocal)
+    monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    config.get_settings.cache_clear()
+
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
         async with TestingSessionLocal() as session:
             try:
@@ -82,6 +89,10 @@ def client() -> TestClient:
                 raise
 
     app.dependency_overrides[get_db] = _override_get_db
-    with TestClient(app) as tc:
-        yield tc
-    app.dependency_overrides.clear()
+    try:
+        with TestClient(app) as tc:
+            yield tc
+    finally:
+        app.dependency_overrides.clear()
+        monkeypatch.undo()
+        config.get_settings.cache_clear()

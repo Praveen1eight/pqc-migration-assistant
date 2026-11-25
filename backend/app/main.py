@@ -12,6 +12,15 @@ from app.api.v1.router import router as v1_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ANN001
     """Startup / shutdown events."""
+    settings = get_settings()
+    # Development convenience only: auto-create tables for SQLite or when debug=True.
+    # Production PostgreSQL deployments will use Alembic migrations.
+    if settings.database_url.startswith("sqlite") or settings.debug:
+        import app.db.tables  # noqa: F401
+        from app import database
+
+        async with database.engine.begin() as conn:
+            await conn.run_sync(database.Base.metadata.create_all)
     yield
 
 

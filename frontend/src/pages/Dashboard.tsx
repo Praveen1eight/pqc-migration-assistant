@@ -43,7 +43,7 @@ const RISK_CLASS_LABELS: Record<string, string> = {
   quantum_vulnerable: "Quantum Vulnerable",
   classical_weak: "Classical Weak",
   quantum_reduced_margin: "Reduced Margin",
-  no_known_quantum_risk: "No Quantum Risk",
+  no_known_quantum_risk: "No known quantum risk",
   unknown: "Unknown",
 }
 

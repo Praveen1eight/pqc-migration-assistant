@@ -70,7 +70,7 @@ const RISK_DISPLAY: Record<RiskClass, { label: string; className: string }> = {
       "border-classical-weak/30 bg-classical-weak/10 text-classical-weak",
   },
   no_known_quantum_risk: {
-    label: "No Known Quantum Risk",
+    label: "No known quantum risk",
     className:
       "border-border bg-secondary/70 text-secondary-foreground",
   },
@@ -141,6 +141,7 @@ interface FindingSummary {
   noKnownQuantumRisk: number
   filesAffected: number
   topAlgorithms: Array<{ algorithm: string; count: number }>
+  extraAlgorithmsCount: number
 }
 
 function summarizeFindings(findings: Finding[]): FindingSummary {
@@ -173,10 +174,12 @@ function summarizeFindings(findings: Finding[]): FindingSummary {
     }
   }
 
-  const topAlgorithms = Array.from(algorithmCounts.entries())
+  const sortedAlgorithms = Array.from(algorithmCounts.entries())
     .map(([algorithm, count]) => ({ algorithm, count }))
     .sort((a, b) => b.count - a.count || a.algorithm.localeCompare(b.algorithm))
-    .slice(0, 8)
+
+  const topAlgorithms = sortedAlgorithms.slice(0, 8)
+  const extraAlgorithmsCount = Math.max(0, sortedAlgorithms.length - topAlgorithms.length)
 
   return {
     total: findings.length,
@@ -186,6 +189,7 @@ function summarizeFindings(findings: Finding[]): FindingSummary {
     noKnownQuantumRisk,
     filesAffected: files.size,
     topAlgorithms,
+    extraAlgorithmsCount,
   }
 }
 
@@ -266,7 +270,7 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
                   <span className="font-mono text-foreground">{scan.id.slice(0, 8)}</span>
                 </span>
                 <span>
-                  Engine:{" "}
+                  Scanner:{" "}
                   <span className="font-mono text-foreground">v{scan.scanner_version}</span>
                 </span>
                 {duration && (
@@ -356,7 +360,7 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
               </div>
             </div>
             <div className="rounded-lg border border-border bg-background/60 p-3.5 col-span-2 md:col-span-1">
-              <div className="text-xs text-muted-foreground">No Quantum Risk</div>
+              <div className="text-xs text-muted-foreground">No known quantum risk</div>
               <div className="mt-1 text-2xl font-semibold text-foreground">
                 {summary.noKnownQuantumRisk}
               </div>
@@ -394,7 +398,7 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
           {summary.topAlgorithms.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="text-xs text-muted-foreground mr-1">
-                Detected primitives:
+                Top primitives:
               </span>
               {summary.topAlgorithms.map((item) => (
                 <Badge
@@ -405,6 +409,14 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
                   {item.algorithm}: {item.count}
                 </Badge>
               ))}
+              {summary.extraAlgorithmsCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="text-xs font-mono border-border bg-secondary/50 text-muted-foreground"
+                >
+                  +{summary.extraAlgorithmsCount} more
+                </Badge>
+              )}
             </div>
           )}
 
@@ -992,6 +1004,7 @@ export function ScannerPage() {
                               </span>
                             </div>
                             <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0">
+                              <span className="font-mono">v{scan.scanner_version}</span>
                               <span>{scan.findings.length} findings</span>
                               <span className="font-mono">
                                 {new Date(scan.created_at).toLocaleString()}

@@ -19,7 +19,7 @@ import io
 from pathlib import Path
 import shutil
 import tempfile
-from typing import BinaryIO, Final
+from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -34,9 +34,8 @@ from app.scanner.base import default_registry
 from app.scanner.dependencies import analyze_python_dependencies
 from app.scanner.language import detect_language
 from app.scanner.safe_extract import safe_extract_zip
+from app.scanner.version import SCANNER_VERSION
 from app.scanner.walker import walk_directory
-
-SCANNER_VERSION: Final[str] = "0.1.0"
 
 
 class ScannerService:

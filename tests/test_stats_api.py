@@ -419,3 +419,74 @@ def test_stats_after_real_zip_scan_upload(client: TestClient):
     assert stats["findings_per_scan"][0]["count"] == 2
     assert len(stats["findings_over_time"]) == 1
     assert stats["findings_over_time"][0]["count"] == 2
+
+
+def test_startup_creates_tables_for_empty_sqlite_file(tmp_path, monkeypatch):
+    """
+    Starting the FastAPI app against an empty temporary SQLite file must create tables
+    at startup (dev convenience) so GET /api/v1/stats and GET /api/v1/projects succeed.
+    """
+    import asyncio
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from starlette.testclient import TestClient
+
+    from app import config, database
+    from app.main import create_app
+
+    db_file = tmp_path / "fresh_empty.db"
+    db_url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    config.get_settings.cache_clear()
+
+    temp_engine = database.get_engine(db_url)
+    temp_session_factory = async_sessionmaker(
+        bind=temp_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    monkeypatch.setattr(database, "engine", temp_engine)
+    monkeypatch.setattr(database, "async_session_factory", temp_session_factory)
+
+    try:
+        fresh_app = create_app()
+        with TestClient(fresh_app) as tc:
+            stats_resp = tc.get("/api/v1/stats")
+            assert stats_resp.status_code == 200
+            assert stats_resp.json()["projects"] == 0
+
+            projects_resp = tc.get("/api/v1/projects")
+            assert projects_resp.status_code == 200
+            assert projects_resp.json() == []
+    finally:
+        asyncio.run(temp_engine.dispose())
+        config.get_settings.cache_clear()
+
+
+def test_startup_skips_create_all_in_production_mode(monkeypatch):
+    """Production mode (non-SQLite URL and debug=False) must not run Base.metadata.create_all."""
+    from starlette.testclient import TestClient
+
+    from app import config, database
+    from app.main import create_app
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://pqc:pqc@localhost:5432/pqcdb")
+    monkeypatch.setenv("DEBUG", "false")
+    config.get_settings.cache_clear()
+
+    called = False
+
+    def fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(database.Base.metadata, "create_all", fail_if_called)
+
+    try:
+        prod_app = create_app()
+        with TestClient(prod_app):
+            pass
+        assert called is False
+    finally:
+        config.get_settings.cache_clear()

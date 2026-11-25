@@ -74,7 +74,7 @@ const RISK_BADGE_STYLES: Record<
       "border-secondary-foreground/40 bg-secondary/50 text-secondary-foreground",
   },
   no_known_quantum_risk: {
-    label: "No Quantum Risk",
+    label: "No known quantum risk",
     className:
       "border-secondary-foreground/40 bg-secondary/50 text-secondary-foreground",
   },
@@ -430,7 +430,7 @@ export function InventoryPage() {
                 <option value="quantum_vulnerable">Quantum Vulnerable</option>
                 <option value="classical_weak">Classical Weak</option>
                 <option value="quantum_reduced_margin">Reduced Margin</option>
-                <option value="no_known_quantum_risk">No Quantum Risk</option>
+                <option value="no_known_quantum_risk">No known quantum risk</option>
                 <option value="unknown">Unknown</option>
               </select>
             </div>

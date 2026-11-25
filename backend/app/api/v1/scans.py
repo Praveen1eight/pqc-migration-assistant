@@ -245,7 +245,7 @@ async def get_scan_cbom(
         project_id=str(scan.project_id),
         project_name=project_name,
         scan_id=str(scan.id),
-        scanner_version=scan.scanner_version or "0.1.0",
+        scanner_version=scan.scanner_version or SCANNER_VERSION,
         findings=scan.findings,
     )
 

@@ -28,6 +28,7 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 
 ### 5. Wire Protocol & Runtime SSL Negotiation
 - **Limitation**: Static analysis detects explicit configuration parameters (e.g. `PROTOCOL_TLSv1`, `PROTOCOL_SSLv23`, `minimum_version = TLSv1`, `verify_mode = CERT_NONE`). Wire-level TLS negotiation, server cipher suite preferences, or runtime protocol downgrades cannot be validated statically.
+- **PROTOCOL_SSLv23 Confidence**: `ssl.PROTOCOL_SSLv23` is lowered to `Confidence.POTENTIAL` with the explanation `"deprecated alias of PROTOCOL_TLS, negotiates the best available version"` because the actual negotiated TLS version depends on runtime peer/server capabilities and socket options rather than the constant alone.
 
 ### 6. Unresolved Import Confidence Downgrading
 - **Limitation**: Calls matching cryptographic method names (e.g. `RSA.generate(...)`, `Cipher(...)`) without a verifiable top-level import of the respective library (`cryptography`, `Crypto`, `Cryptodome`) are downgraded to `Confidence.POTENTIAL` to avoid false positives from identically named user-defined classes.

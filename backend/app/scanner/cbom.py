@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from app.scanner.version import SCANNER_VERSION
+
 
 # Allowed enums for CycloneDX 1.6 cryptoFunctions in algorithmProperties
 # Schema: bom-1.6.schema.json -> cryptoProperties.algorithmProperties.cryptoFunctions
@@ -69,7 +71,7 @@ def generate_cbom(
     project_id: str,
     project_name: str,
     scan_id: str,
-    scanner_version: str = "0.1.0",
+    scanner_version: str = SCANNER_VERSION,
     findings: list[Any],
 ) -> dict[str, Any]:
     """

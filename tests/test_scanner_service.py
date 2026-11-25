@@ -84,6 +84,7 @@ async def test_end_to_end_python_crypto_scan_with_precision_and_recall(
     # 4. Verify scan record fields in DB
     assert scan.status == ScanStatus.COMPLETED.value
     assert scan.error is None
+    assert SCANNER_VERSION == "0.2.0"
     assert scan.scanner_version == SCANNER_VERSION
     assert scan.languages == ["python"]
     assert scan.started_at is not None

@@ -17,6 +17,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from app.models.finding import Confidence, Operation, RiskClass
+from app.scanner.version import SCANNER_VERSION
 
 
 def create_in_memory_zip(entries: dict[str, str | bytes]) -> bytes:
@@ -54,7 +55,8 @@ def test_post_project_scans_happy_path(client: TestClient):
 
     assert data["project_id"] == project_id
     assert data["status"] == "completed"
-    assert data["scanner_version"] == "0.1.0"
+    assert SCANNER_VERSION == "0.2.0"
+    assert data["scanner_version"] == SCANNER_VERSION
     assert data["languages"] == ["python"]
     assert data["error"] is None
     assert data["started_at"] is not None

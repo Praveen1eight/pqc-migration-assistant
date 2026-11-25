@@ -64,6 +64,9 @@ cd backend
 ```
 Interactive API docs are available at `http://localhost:8000/api/docs`.
 
+> [!NOTE]
+> When running in development (using a SQLite `DATABASE_URL` or `DEBUG=true`), tables are automatically created at application startup via `Base.metadata.create_all` as a dev convenience. Production PostgreSQL deployments do not run `create_all` at startup; Alembic migrations are planned for PostgreSQL schema management.
+
 ### Running the CLI Demo Scanner
 
 Run static analysis directly on any directory without starting the server:
