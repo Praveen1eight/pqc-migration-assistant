@@ -432,10 +432,28 @@
   - Updated [`docs/scanner-limitations.md`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/docs/scanner-limitations.md) and tests in `tests/test_python_adapter.py` and `tests/test_models.py`.
   - Full test suite passes: 223 passed, 1 xfailed.
 
+- **Step 7 — Scanner Version `0.2.0`, SQLite Startup Init, & Risk Assessment UI (`RiskAssessment.tsx`, `Inventory.tsx`, `api.ts`)**:
+  - Added single `SCANNER_VERSION = "0.2.0"` constant (`backend/app/scanner/version.py`), dev SQLite startup table creation (`backend/app/main.py`), and UI label alignment (`"No known quantum risk"`, `"Top primitives"` + `+N more`).
+  - Implemented [`RiskAssessmentPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/RiskAssessment.tsx) backed by real API endpoints (`GET /api/v1/projects`, `GET /api/v1/projects/{id}/scans`, `GET /api/v1/scans/{id}/risk-summary`, `GET /api/v1/scans/{id}/recommendations`):
+    - Project and scan selectors with loading, error/retry, and empty states.
+    - Priority tier `StatCard` counts (`High`, `Medium`, `Low`, and `Needs review` for `review`).
+    - Breakdown cards for `By Risk Class`, `By Operation`, and `By Path Kind`.
+    - Explicit static-analysis scope notice stating `"the scanner cannot know how long data must stay confidential"`.
+    - Prioritized assessment table displaying priority badge (`needs review` for `review`), finding context, deterministic `priority_reason`, tier filter, and direct links to the Crypto Inventory entry (`/inventory?project=...&scan=...&finding=...`).
+  - Extended [`InventoryPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/Inventory.tsx) to honor `project`, `scan`, and `finding` query parameters so linked entries open directly in the detail panel.
+
+- **Step 8 — PQC Recommendations Page (`frontend/src/pages/Recommendations.tsx`)**:
+  - Implemented [`RecommendationsPage`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/frontend/src/pages/Recommendations.tsx) backed by real API calls (`GET /api/v1/projects`, `GET /api/v1/projects/{id}/scans`, `GET /api/v1/scans/{id}/recommendations`):
+    - Scan selector + filters by priority tier (`high`, `needs review`, `medium`, `low`) and NIST standard (`FIPS-203`, `FIPS-204`, `FIPS-205`, or `No NIST standard`).
+    - Displays NIST standard badge (`FIPS-203`/`FIPS-204`/`FIPS-205`), omitting any NIST standard badge for `keygen` and `key-load` with explicit text noting that key purpose or key type must be determined first.
+    - Displays priority tier badge (`needs review` for `review`) with `priority_reason`, technical `rationale`, conservative hash-based option where applicable, and `"Hybrid may apply, see reason"` with `hybrid_reason` instead of a bare hybrid badge.
+    - Shows `candidate_libraries` (hidden when empty) alongside `"candidate, unverified; check maturity and licensing before use"`.
+    - Handles loading skeletons, error/retry alerts, empty states, and links directly to Crypto Inventory entries.
+
 ---
 
 ## Current Step
-**Phase 3: Step 6 completed (AST Padding Resolution & Key/Cert Loading Detection)**
+**Phase 3: Step 8 completed (PQC Recommendations UI Integration)**
 
 ---
 

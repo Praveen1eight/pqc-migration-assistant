@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import {
   AlertTriangle,
   ArrowDown,
@@ -96,6 +97,10 @@ type SortOrder = "asc" | "desc"
 
 export function InventoryPage() {
   const { toast } = useToast()
+  const [searchParams] = useSearchParams()
+  const [pendingFindingId, setPendingFindingId] = useState<string>(
+    () => searchParams.get("finding") ?? ""
+  )
 
   // Data states
   const [findings, setFindings] = useState<Finding[]>([])
@@ -107,21 +112,27 @@ export function InventoryPage() {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectScans, setProjectScans] = useState<Scan[]>([])
 
-  // Filter states
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("")
-  const [selectedScanId, setSelectedScanId] = useState<string>("")
+  // Filter states (seeded from query params when navigated from Risk Assessment)
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    () => searchParams.get("project") ?? ""
+  )
+  const [selectedScanId, setSelectedScanId] = useState<string>(
+    () => searchParams.get("scan") ?? ""
+  )
   const [selectedRiskClass, setSelectedRiskClass] = useState<string>("")
   const [selectedConfidence, setSelectedConfidence] = useState<string>("")
   const [selectedLanguage, setSelectedLanguage] = useState<string>("")
   const [algorithmFilter, setAlgorithmFilter] = useState<string>("")
-  const [searchQuery, setSearchQuery] = useState<string>("")
+  const [searchQuery, setSearchQuery] = useState<string>(
+    () => searchParams.get("search") ?? ""
+  )
 
   // Server-side sorting
   const [sortField, setSortField] = useState<SortField>("file_path")
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc")
 
   // Server-side pagination
-  const [limit, setLimit] = useState(25)
+  const [limit, setLimit] = useState(() => (searchParams.get("finding") ? 200 : 25))
   const [offset, setOffset] = useState(0)
 
   // Selected finding for Detail Panel
@@ -160,7 +171,9 @@ export function InventoryPage() {
         const scans = await api.getProjectScans(selectedProjectId)
         if (!cancelled) {
           setProjectScans(scans)
-          setSelectedScanId("")
+          setSelectedScanId((prev) =>
+            prev && scans.some((s) => s.id === prev) ? prev : ""
+          )
         }
       } catch {
         if (!cancelled) setProjectScans([])
@@ -217,6 +230,15 @@ export function InventoryPage() {
     offset,
     toast,
   ])
+
+  useEffect(() => {
+    if (!pendingFindingId || findings.length === 0) return
+    const matched = findings.find((item) => item.id === pendingFindingId)
+    if (matched) {
+      setActiveFinding(matched)
+      setPendingFindingId("")
+    }
+  }, [findings, pendingFindingId])
 
   useEffect(() => {
     let cancelled = false

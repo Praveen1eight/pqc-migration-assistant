@@ -67,6 +67,7 @@ export type SupportedLanguage = "python" | "java" | "javascript" | "typescript"
 
 export type Operation =
   | "keygen"
+  | "key-load"
   | "sign"
   | "verify"
   | "key-exchange"
@@ -75,6 +76,40 @@ export type Operation =
   | "hash"
   | "tls-config"
   | "dependency"
+
+export type PriorityTier = "high" | "medium" | "low" | "review"
+
+export interface Recommendation {
+  id: string
+  finding_id: string
+  pqc_algorithm: string | null
+  fips_standard: string | null
+  conservative_algorithm: string | null
+  conservative_fips: string | null
+  classical_replacement: string | null
+  priority: PriorityTier
+  priority_reason: string
+  path_kind: string
+  rationale: string
+  hybrid: boolean
+  hybrid_reason: string
+  candidate_libraries: string[]
+  candidate_libraries_notice: string
+  library_verified: boolean
+  created_at: string
+}
+
+export interface RiskSummary {
+  scan_id: string
+  project_id: string
+  total_findings: number
+  by_risk_class: Record<string, number>
+  by_priority: Record<string, number>
+  by_operation: Record<string, number>
+  by_path_kind: Record<string, number>
+  hybrid_required: number
+  scanned_at: string | null
+}
 
 export interface Finding {
   id: string
@@ -253,4 +288,8 @@ export const api = {
       body: formData,
     })
   },
+  getScanRiskSummary: (scanId: string) =>
+    request<RiskSummary>(`/api/v1/scans/${scanId}/risk-summary`),
+  getScanRecommendations: (scanId: string) =>
+    request<Recommendation[]>(`/api/v1/scans/${scanId}/recommendations`),
 }
