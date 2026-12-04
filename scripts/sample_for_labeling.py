@@ -122,15 +122,15 @@ def main() -> int:
         "--sample-size",
         "-n",
         type=int,
-        default=20,
-        help="Target total sample size (defaults to 20)",
+        default=None,
+        help="Optional target total sample size (overrides --per-stratum if provided)",
     )
     parser.add_argument(
         "--per-stratum",
         "-k",
         type=int,
-        default=None,
-        help="Optional fixed sample count per (risk_class, confidence) stratum",
+        default=15,
+        help="Fixed sample count per (risk_class, confidence) stratum (defaults to 15)",
     )
     parser.add_argument(
         "--seed",
@@ -154,6 +154,7 @@ def main() -> int:
 
     with input_path.open("r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
+        input_fieldnames = list(reader.fieldnames or [])
         all_rows = list(reader)
 
     if not all_rows:
@@ -161,26 +162,31 @@ def main() -> int:
         return 0
 
     print(f"Read {len(all_rows)} finding(s) from {input_path}.")
+    per_stratum = None if args.sample_size is not None else args.per_stratum
+    target_size = args.sample_size if args.sample_size is not None else len(all_rows)
     sampled_rows = draw_stratified_sample(
         rows=all_rows,
-        target_sample_size=args.sample_size,
+        target_sample_size=target_size,
         seed=args.seed,
-        per_stratum=args.per_stratum,
+        per_stratum=per_stratum,
     )
 
-    # Prepare labeling columns: findings columns + true_positive and notes
-    fieldnames = [
+    # Prepare labeling columns: preserve findings columns + true_positive and notes
+    base_fields = input_fieldnames or [
         "repo",
         "file",
         "line",
         "algorithm",
         "risk_class",
         "confidence",
+        "operation",
         "evidence",
         "path_kind",
-        "true_positive",
-        "notes",
     ]
+    fieldnames = list(base_fields)
+    for col in ("true_positive", "notes"):
+        if col not in fieldnames:
+            fieldnames.append(col)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", newline="", encoding="utf-8") as f:
