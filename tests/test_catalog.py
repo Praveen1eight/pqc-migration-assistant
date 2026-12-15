@@ -209,14 +209,14 @@ def test_normalization_and_aliases():
 
 
 def test_expected_findings_ground_truth_alignment():
-    """Verify that catalog correctly classifies all 32 expected findings in sample_repos/python_crypto."""
+    """Verify that catalog correctly classifies all 42 expected findings in sample_repos/python_crypto."""
     expected_file = Path("sample_repos/python_crypto/expected_findings.json")
     assert expected_file.exists(), "Ground truth file expected_findings.json not found"
 
     with open(expected_file, "r", encoding="utf-8") as f:
         findings = json.load(f)
 
-    assert len(findings) == 32
+    assert len(findings) == 42
 
     for item in findings:
         algo = item["algorithm"]

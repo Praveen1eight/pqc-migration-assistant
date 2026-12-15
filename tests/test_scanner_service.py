@@ -70,7 +70,7 @@ async def test_end_to_end_python_crypto_scan_with_precision_and_recall(
 
     with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
         expected_items = json.load(f)
-    assert len(expected_items) == 32, f"Expected 32 findings in golden file, found {len(expected_items)}"
+    assert len(expected_items) == 42, f"Expected 42 findings in golden file, found {len(expected_items)}"
 
     # 3. Execute scan via service
     service = ScannerService(scanner_version=SCANNER_VERSION)
@@ -84,7 +84,7 @@ async def test_end_to_end_python_crypto_scan_with_precision_and_recall(
     # 4. Verify scan record fields in DB
     assert scan.status == ScanStatus.COMPLETED.value
     assert scan.error is None
-    assert SCANNER_VERSION == "0.2.0"
+    assert SCANNER_VERSION == "0.3.0"
     assert scan.scanner_version == SCANNER_VERSION
     assert scan.languages == ["python"]
     assert scan.started_at is not None
@@ -147,7 +147,7 @@ async def test_end_to_end_python_crypto_scan_with_precision_and_recall(
         f"  Recall:    {recall:.4f} ({recall * 100:.1f}%)"
     )
 
-    assert matched == 32, f"Expected 32 matched findings, got {matched}. Missed: {missed}"
+    assert matched == 42, f"Expected 42 matched findings, got {matched}. Missed: {missed}"
     assert len(missed) == 0, f"Missed findings: {missed}"
     assert len(extra) == 0, f"Extra findings: {extra}"
     assert precision == 1.0, f"Precision was {precision}, expected 1.0"

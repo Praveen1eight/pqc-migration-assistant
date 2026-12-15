@@ -7,6 +7,9 @@ from this docstring.
 """
 
 
+import hashlib
+
+
 def trap_comments_and_variable_names():
     # Comment mentioning RSA-2048 and ECDSA P-256: do not flag this!
     # TODO: Migrate all DH and 3DES keys to ML-KEM and ML-DSA
@@ -47,3 +50,27 @@ class TrapClassWithCryptoNames:
     def verify_nothing(self):
         # Function named verify but performs no cryptography
         return "verification_success_string"
+
+
+def trap_annotations_comparisons_and_local_sha1(
+    digest: hashlib._Hash | None = None,
+    algo_name: str = "sha1",
+) -> hashlib._Hash | None:
+    # "hashlib.md5" in a comment and string literal must produce 0 findings
+    _ = "hashlib.md5"
+    annotated_var: hashlib._Hash | None = digest
+
+    # Comparisons against strings or hashlib members must produce 0 findings
+    if algo_name == "sha1" or algo_name == "SHA1":
+        pass
+    if digest in [hashlib.md5, hashlib.shake_128]:
+        raise ValueError("Unsupported digest")
+    if digest not in [hashlib.md5, hashlib.sha1] and digest is not hashlib.md5:
+        pass
+
+    # Local name/function called sha1 (not imported from hashlib) must produce 0 findings
+    def sha1(val: bytes) -> bytes:
+        return val
+
+    local_ref = sha1
+    return local_ref(b"noop") if annotated_var else None

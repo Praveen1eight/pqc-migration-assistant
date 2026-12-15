@@ -58,7 +58,7 @@ def test_validate_repos_on_sample_repos_folder():
 
         repo_name, repo_path = next((name, path) for name, path in repos if name == "python_crypto")
         findings = scan_single_repo(repo_name, repo_path)
-        assert len(findings) == 32
+        assert len(findings) == 42
 
         findings_csv, summary_csv = write_csv_reports(findings, out_path)
         assert findings_csv.exists()
@@ -67,7 +67,7 @@ def test_validate_repos_on_sample_repos_folder():
         with findings_csv.open("r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             rows = list(reader)
-            assert len(rows) == 32
+            assert len(rows) == 42
             assert all(r["repo"] == "python_crypto" for r in rows)
             assert all(r["path_kind"] == "production" for r in rows)
 
@@ -77,12 +77,12 @@ def test_validate_repos_on_sample_repos_folder():
             assert len(summary_rows) == 1
             s = summary_rows[0]
             assert s["repo"] == "python_crypto"
-            assert int(s["total_findings"]) == 32
+            assert int(s["total_findings"]) == 42
             assert int(s["quantum_vulnerable"]) == 15
-            assert int(s["classical_weak"]) == 9
+            assert int(s["classical_weak"]) == 14
             assert int(s["quantum_reduced_margin"]) == 2
-            assert int(s["no_known_quantum_risk"]) == 6
-            assert int(s["production"]) == 32
+            assert int(s["no_known_quantum_risk"]) == 11
+            assert int(s["production"]) == 42
 
 
 def test_draw_stratified_sample():

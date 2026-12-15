@@ -450,10 +450,14 @@
     - Shows `candidate_libraries` (hidden when empty) alongside `"candidate, unverified; check maturity and licensing before use"`.
     - Handles loading skeletons, error/retry alerts, empty states, and links directly to Crypto Inventory entries.
 
+- **Step 9 — Validation Analysis Script (`scripts/analyze_validation.py`, `tests/test_analyze_validation.py`)**:
+  - Added [`scripts/analyze_validation.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/scripts/analyze_validation.py) matching `docs/PLAYBOOK.md` section 10 (standard library only) for precision with 95% Wilson CIs and repository-level prevalence metrics.
+  - Added [`tests/test_analyze_validation.py`](file:///c:/Users/Prave/Projects/pqc-migration-assistant/tests/test_analyze_validation.py) verifying precision counts, `"path_kind wrong"` exclusions, unlabeled row warnings, `wilson(0, 0)` / `wilson(5, 10)`, and repository-level prevalence ignoring dependency and non-production findings.
+
 ---
 
 ## Current Step
-**Phase 3: Step 8 completed (PQC Recommendations UI Integration)**
+**Validation Study Prep: Step 9 completed (`scripts/analyze_validation.py`)**
 
 ---
 

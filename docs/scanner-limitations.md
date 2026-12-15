@@ -5,8 +5,8 @@ The Python language adapter (`backend/app/scanner/adapters/python_adapter.py`) u
 
 ## Golden File Coverage
 In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`):
-- **Detected**: 32 / 32 expected findings across all 5 test files (`cryptography_asymmetric.py`, `cryptography_symmetric_and_hashes.py`, `hashlib_usage.py`, `pycryptodome_usage.py`, `ssl_and_jwt.py`).
-- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps).
+- **Detected**: 42 / 42 expected findings across all 6 test files (`cryptography_asymmetric.py`, `cryptography_symmetric_and_hashes.py`, `hashlib_refs_and_hmac.py`, `hashlib_usage.py`, `pycryptodome_usage.py`, `ssl_and_jwt.py`).
+- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps, `hashlib._Hash` type annotations, comparison deny-lists, string comparisons, and local `sha1` symbols).
 - **Missed from golden file**: 0 items.
 
 ## Known Technical Limitations
@@ -33,8 +33,9 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 ### 6. Unresolved Import Confidence Downgrading
 - **Limitation**: Calls matching cryptographic method names (e.g. `RSA.generate(...)`, `Cipher(...)`) without a verifiable top-level import of the respective library (`cryptography`, `Crypto`, `Cryptodome`) are downgraded to `Confidence.POTENTIAL` to avoid false positives from identically named user-defined classes.
 
-### 7. Custom Crypto Wrappers & C-Extensions
-- **Limitation**: Proprietary wrappers, custom C-extensions, or direct foreign function interfaces (`ctypes`, `cffi`) wrapping OpenSSL or native crypto libraries that do not expose standard Python APIs are not identified by this adapter.
+### 7. Custom Crypto Wrappers, Pure-Python Implementations & C-Extensions
+- **Limitation**: Custom or pure-Python cryptographic libraries implementing primitives directly in arithmetic/bit-twiddling (such as `python-rsa` implementing RSA modular exponentiation in pure Python rather than calling `cryptography` or `PyCryptodome`), proprietary wrappers, C-extensions, or foreign function interfaces (`ctypes`, `cffi`) are not identified at the math-primitive level by this adapter.
+- **Note**: Dependency manifest analysis still flags recognized package declarations where present, and standard library hash references (`hashlib`) used by such packages are detected.
 
 ### 8. Data Confidentiality Lifetime & Operational Purpose
 - **Limitation**: The scanner evaluates code statically and cannot know how long the data must stay confidential. Consequently, it cannot determine whether encrypted records or key exchanges require urgent retrospective protection against harvest-now-decrypt-later attacks beyond baseline operational heuristics.
@@ -43,6 +44,10 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 ### 9. Key and Certificate Loading from Files
 - **Limitation**: When keys or certificates are loaded from disk or byte streams via `serialization.load_pem_private_key`, `load_der_private_key`, `load_ssh_private_key`, `load_pem_public_key`, `load_der_public_key`, `x509.load_pem_x509_certificate`, or `load_der_x509_certificate`, the underlying cryptographic algorithm (RSA, EC, Ed25519, etc.) depends entirely on the file content.
 - **Handling**: The adapter detects these operations statically and emits findings with `operation="key-load"`, `algorithm="unknown (loaded key)"` or `"unknown (certificate)"`, `risk_class="unknown"`, `confidence="potential"`, and priority tier `"review"`, directing the developer to inspect the key file.
+
+### 10. Dynamic `hmac.new` / KDF Digests & HMAC-SHA1 Context
+- **Dynamic digests**: Calls to `hmac.new`, `hashlib.pbkdf2_hmac`, and `hashlib.scrypt` are reported only when the digest parameter (`digestmod` / `hash_name`) is a string literal (e.g., `"sha1"`, `"sha256"`) or a direct `hashlib` reference (`hashlib.sha256` or imported `sha1`). When the digest is passed dynamically via a function parameter or unresolved variable (as commonly occurs in helper wrappers such as HOTP/TOTP or OAuth libraries), no finding is emitted for that call.
+- **HMAC-SHA1 Risk Nuance**: The risk catalog classifies `SHA-1` as `classical_weak` because of collision attacks against SHA-1 in digital signatures and certificates. However, SHA-1 inside HMAC relies on pseudorandom function properties rather than collision resistance and is not broken by known collision attacks; HMAC findings therefore carry an explanatory note directing developers to check current NIST guidance.
 
 ## Known False Negatives
 

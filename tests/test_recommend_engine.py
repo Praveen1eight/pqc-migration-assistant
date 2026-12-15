@@ -30,7 +30,7 @@ from app.recommend import generate_recommendations, recommend_for_finding
 
 
 def test_recommendations_against_synthetic_expected_file():
-    """Verify that the engine deterministically generates the expected recommendations for all 32 synthetic findings."""
+    """Verify that the engine deterministically generates the expected recommendations for all 42 synthetic findings."""
     expected_findings_path = Path("sample_repos/python_crypto/expected_findings.json")
     expected_recs_path = Path("sample_repos/expected_recommendations.json")
 
@@ -43,8 +43,8 @@ def test_recommendations_against_synthetic_expected_file():
     with open(expected_recs_path, encoding="utf-8") as f:
         expected_recs = json.load(f)
 
-    assert len(findings) == 32
-    assert len(expected_recs) == 32
+    assert len(findings) == 42
+    assert len(expected_recs) == 42
 
     # Give deterministic IDs matching expected_recommendations.json
     findings_with_ids = []
@@ -54,7 +54,7 @@ def test_recommendations_against_synthetic_expected_file():
         findings_with_ids.append(item)
 
     generated = generate_recommendations(findings_with_ids)
-    assert len(generated) == 32
+    assert len(generated) == 42
 
     for i, (rec, expected) in enumerate(zip(generated, expected_recs)):
         assert rec.pqc_algorithm == expected["pqc_algorithm"], f"Mismatch at finding {i+1} pqc_algorithm"

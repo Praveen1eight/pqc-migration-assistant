@@ -534,13 +534,13 @@ def test_python_adapter_ssl_and_jwt_matches_expected_findings():
 
 def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():
     """
-    End-to-end verification of all 32 golden expected findings across all files
+    End-to-end verification of all 42 golden expected findings across all files
     in sample_repos/python_crypto/.
     """
     with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
         all_expected = json.load(f)
 
-    assert len(all_expected) == 32
+    assert len(all_expected) == 42
 
     adapter = PythonLanguageAdapter()
     all_extracted: list = []
@@ -548,12 +548,12 @@ def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():
         findings = adapter.extract_crypto_operations(file_path)
         all_extracted.extend(findings)
 
-    # Must find exactly 32 findings total (traps_no_findings.py produces 0)
-    assert len(all_extracted) == 32
+    # Must find exactly 42 findings total (traps_no_findings.py produces 0)
+    assert len(all_extracted) == 42
 
     # Map extracted findings by (file_name, line_number)
     extracted_map = {(f.file_path, f.line_number): f for f in all_extracted}
-    assert len(extracted_map) == 32
+    assert len(extracted_map) == 42
 
     for exp in all_expected:
         key = (exp["file"], exp["line"])
@@ -902,6 +902,173 @@ def verify_payload(signature, data):
     assert vf.operation == Operation.VERIFY
     assert vf.risk_class == RiskClass.QUANTUM_VULNERABLE
     assert vf.confidence == Confidence.CONFIRMED
+
+
+def test_hashlib_referenced_as_values_only_allowed_contexts(tmp_path: Path):
+    """
+    Verify hashlib algorithm references (hashlib.<algo> and imported names) are detected ONLY
+    as a call argument, a default parameter value, RHS of an assignment, or a dict/list value.
+    """
+    code = """
+import hashlib
+import hashlib as hl
+from hashlib import sha1, sha256 as h256
+
+# 1. Right side of assignment (hashlib attr and from-import alias)
+h_ref = hashlib.md5
+h_from_ref = sha1
+
+# 2. Dict values
+METHODS = {"sha256": h256, "sha512": hl.sha512}
+
+# 3. List values
+ALGOS = [hashlib.sha384, sha1]
+
+# 4. Default parameter value
+def make_hasher(digest=hashlib.sha1, fallback=h256):
+    # 5. Call argument
+    return register_algo(digest_fn=hl.sha256, secondary=hashlib.md5)
+"""
+    test_file = tmp_path / "hash_refs.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    expected_expl = "algorithm referenced, not called; how it is used depends on the surrounding code"
+    assert len(findings) == 10
+    for f in findings:
+        assert f.operation == Operation.HASH
+        assert f.confidence == Confidence.POTENTIAL
+        assert f.api_or_library == "hashlib"
+        assert f.explanation == expected_expl
+
+    algos = [f.algorithm for f in findings]
+    assert algos == [
+        "MD5",
+        "SHA-1",
+        "SHA-256",
+        "SHA-512",
+        "SHA-384",
+        "SHA-1",
+        "SHA-1",
+        "SHA-256",
+        "SHA-256",
+        "MD5",
+    ]
+
+
+def test_hmac_pbkdf2_scrypt_detection_and_unresolved_ignored(tmp_path: Path):
+    """
+    Verify hmac.new, hashlib.pbkdf2_hmac, and hashlib.scrypt detect literal or direct hashlib
+    digest references while unresolved digests produce no finding.
+    HMAC findings include the SHA-1 collision guidance note.
+    """
+    code = """
+import hmac
+from hmac import new as hmac_new
+import hashlib
+from hashlib import sha1, pbkdf2_hmac, scrypt
+
+def ops(key, data, salt, dyn_digest):
+    # Resolvable hmac calls
+    h1 = hmac.new(key, data, "sha1")
+    h2 = hmac_new(key, data, digestmod=hashlib.sha256)
+    h3 = hmac.new(key, data, sha1)
+
+    # Unresolved hmac call -> 0 findings
+    h_unk = hmac.new(key, data, dyn_digest)
+
+    # Resolvable pbkdf2_hmac calls
+    k1 = hashlib.pbkdf2_hmac("sha256", key, salt, 100000)
+    k2 = pbkdf2_hmac(hash_name=hashlib.sha1, password=key, salt=salt, iterations=100000)
+
+    # Unresolved pbkdf2_hmac call -> 0 findings
+    k_unk = hashlib.pbkdf2_hmac(dyn_digest, key, salt, 100000)
+
+    # hashlib.scrypt without hash arg -> 0 findings; with explicit hash_name -> resolved
+    s_std = scrypt(key, salt=salt, n=16384, r=8, p=1)
+    s_kw = hashlib.scrypt(key, salt=salt, n=16384, r=8, p=1, hash_name="sha256")
+    return h1, h2, h3, h_unk, k1, k2, k_unk, s_std, s_kw
+"""
+    test_file = tmp_path / "hmac_kdf.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    assert len(findings) == 6
+
+    hmac_findings = [f for f in findings if f.api_or_library == "hmac"]
+    assert len(hmac_findings) == 3
+    assert [f.algorithm for f in hmac_findings] == ["SHA-1", "SHA-256", "SHA-1"]
+    for f in hmac_findings:
+        assert f.operation == Operation.HASH
+        assert f.confidence == Confidence.CONFIRMED
+        assert "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance." in f.explanation
+
+    kdf_findings = [f for f in findings if f.api_or_library == "hashlib"]
+    assert len(kdf_findings) == 3
+    assert [f.algorithm for f in kdf_findings] == ["SHA-256", "SHA-1", "SHA-256"]
+    for f in kdf_findings:
+        assert f.operation == Operation.HASH
+        assert f.confidence == Confidence.CONFIRMED
+
+
+def test_hashlib_and_hmac_traps_produce_zero_findings(tmp_path: Path):
+    """
+    Trap tests that must produce NO finding:
+    - hashlib._Hash in a type annotation
+    - "hashlib.md5" in a string or comment
+    - "sha1" or "SHA1" in comparisons
+    - digest in [hashlib.md5, hashlib.shake_128]
+    - local name or function called sha1
+    """
+    code = """
+import hashlib
+
+def check_digest(digest: hashlib._Hash | None, algo: str) -> hashlib._Hash | None:
+    # hashlib.md5 should not trigger inside comments
+    comment_str = "hashlib.md5"
+    annotated: hashlib._Hash | None = None
+
+    if algo == "sha1" or algo != "SHA1":
+        pass
+
+    if digest in [hashlib.md5, hashlib.shake_128]:
+        return annotated
+
+    if digest not in [hashlib.md5, hashlib.sha1] and digest is not hashlib.sha256:
+        pass
+
+    if digest == hashlib.md5:
+        return None
+
+    # Local function and variable named sha1 without hashlib.sha1 import
+    def sha1(x):
+        return x
+
+    local_sha1 = sha1
+    return local_sha1(b"data")
+
+def shadowed_import_trap():
+    sha1 = "shadowed_local_string"
+    x = sha1
+    return x
+"""
+    test_file = tmp_path / "traps_hashlib.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    assert len(findings) == 0
+
+
+def test_scanner_version_is_0_3_0():
+    """Verify single SCANNER_VERSION constant is bumped to 0.3.0."""
+    from app.scanner.version import SCANNER_VERSION
+
+    assert SCANNER_VERSION == "0.3.0"
 
 
 

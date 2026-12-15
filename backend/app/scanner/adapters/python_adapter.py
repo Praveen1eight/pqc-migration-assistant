@@ -90,13 +90,18 @@ class PythonASTVisitor(ast.NodeVisitor):
         self.aliases: dict[str, str] = {}
         # Scoped variable tracking (e.g. parameters -> dh_parameters)
         self.scope_vars: dict[str, dict[str, Any]] = {}
+        self.shadowed_names: set[str] = set()
         self.current_function: str | None = None
         self.handled_call_nodes: set[int] = set()
+        self.handled_ref_nodes: set[int] = set()
+        self._in_compare_depth: int = 0
+        self._in_annotation_depth: int = 0
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             local_name = alias.asname or alias.name
             self.aliases[local_name] = alias.name
+            self.shadowed_names.discard(local_name)
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -109,27 +114,117 @@ class PythonASTVisitor(ast.NodeVisitor):
                 if node.module == "hashlib":
                     for method in HASHLIB_METHODS:
                         self.aliases[method] = f"hashlib.{method}"
+                        self.shadowed_names.discard(method)
                     self.aliases["new"] = "hashlib.new"
+                    self.shadowed_names.discard("new")
                 continue
             local_name = alias.asname or alias.name
             self.aliases[local_name] = f"{node.module}.{alias.name}"
+            self.shadowed_names.discard(local_name)
         self.generic_visit(node)
+
+    def _visit_function_node(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        # Enclosing scope sees this function's name as locally bound
+        self.shadowed_names.add(node.name)
+
+        old_func = self.current_function
+        old_vars = self.scope_vars.copy()
+        old_shadowed = self.shadowed_names.copy()
+        self.current_function = node.name
+
+        # Default parameter values are evaluated in enclosing scope (before parameter shadowing)
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for default_node in node.args.defaults:
+                self._emit_hashlib_ref(default_node)
+            for kw_default in node.args.kw_defaults:
+                if kw_default is not None:
+                    self._emit_hashlib_ref(kw_default)
+
+        # Shadow all parameter names inside function body
+        for arg in (
+            list(node.args.posonlyargs)
+            + list(node.args.args)
+            + ([node.args.vararg] if node.args.vararg else [])
+            + list(node.args.kwonlyargs)
+            + ([node.args.kwarg] if node.args.kwarg else [])
+        ):
+            self.shadowed_names.add(arg.arg)
+
+        # Visit decorators, defaults, and body, keeping annotations guarded
+        for dec in node.decorator_list:
+            self.visit(dec)
+        for default_node in node.args.defaults:
+            self.visit(default_node)
+        for kw_default in node.args.kw_defaults:
+            if kw_default is not None:
+                self.visit(kw_default)
+
+        self._in_annotation_depth += 1
+        try:
+            for arg in (
+                list(node.args.posonlyargs)
+                + list(node.args.args)
+                + ([node.args.vararg] if node.args.vararg else [])
+                + list(node.args.kwonlyargs)
+                + ([node.args.kwarg] if node.args.kwarg else [])
+            ):
+                if arg.annotation is not None:
+                    self.visit(arg.annotation)
+            if node.returns is not None:
+                self.visit(node.returns)
+        finally:
+            self._in_annotation_depth -= 1
+
+        for stmt in node.body:
+            self.visit(stmt)
+
+        self.current_function = old_func
+        self.scope_vars = old_vars
+        self.shadowed_names = old_shadowed
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        old_func = self.current_function
-        old_vars = self.scope_vars.copy()
-        self.current_function = node.name
-        self.generic_visit(node)
-        self.current_function = old_func
-        self.scope_vars = old_vars
+        self._visit_function_node(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        old_func = self.current_function
-        old_vars = self.scope_vars.copy()
-        self.current_function = node.name
+        self._visit_function_node(node)
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        self._in_compare_depth += 1
+        try:
+            self.generic_visit(node)
+        finally:
+            self._in_compare_depth -= 1
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if node.value is not None and self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            self._emit_hashlib_ref(node.value)
+
+        target_name = self._get_name_id(node.target)
+        if target_name:
+            self.shadowed_names.add(target_name)
+
+        self._in_annotation_depth += 1
+        try:
+            self.visit(node.annotation)
+        finally:
+            self._in_annotation_depth -= 1
+
+        self.visit(node.target)
+        if node.value is not None:
+            self.visit(node.value)
+
+    def visit_Dict(self, node: ast.Dict) -> None:
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for val in node.values:
+                if val is not None:
+                    self._emit_hashlib_ref(val)
         self.generic_visit(node)
-        self.current_function = old_func
-        self.scope_vars = old_vars
+
+    def visit_List(self, node: ast.List) -> None:
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for elt in node.elts:
+                self._emit_hashlib_ref(elt)
+        self.generic_visit(node)
 
     def visit_Assign(self, node: ast.Assign) -> None:
         # Check targets for ssl configurations: minimum_version and verify_mode
@@ -236,6 +331,15 @@ class PythonASTVisitor(ast.NodeVisitor):
                         "already_reported": True,
                     }
 
+        # Check right-hand side for hashlib algorithm references as values
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            self._emit_hashlib_ref(node.value)
+
+        # Mark assigned local names as shadowing any module-level imports
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self.shadowed_names.add(target.id)
+
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
@@ -258,26 +362,148 @@ class PythonASTVisitor(ast.NodeVisitor):
         if not handled:
             handled = self._handle_jwt_call(node)
 
-        # 5. Try hashlib detection if not handled
+        # 5. Try hmac detection
         if not handled:
-            self._handle_hashlib_ast_call(node)
+            handled = self._handle_hmac_call(node)
+
+        # 6. Try hashlib detection if not handled
+        if not handled:
+            handled = self._handle_hashlib_ast_call(node)
+
+        # 7. Check call arguments for hashlib algorithm references as values
+        if not handled and self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for arg in node.args:
+                self._emit_hashlib_ref(arg)
+            for kw in node.keywords:
+                self._emit_hashlib_ref(kw.value)
 
         self.generic_visit(node)
 
-    def _handle_hashlib_ast_call(self, node: ast.Call) -> None:
+    def _extract_hashlib_ref_algo(self, node: ast.AST) -> str | None:
+        """
+        Return the hashlib method name if node is a direct reference to hashlib.<method>
+        or an unshadowed local name imported from hashlib, excluding non-hashlib symbols.
+        """
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            base_name = node.value.id
+            if base_name not in self.shadowed_names and self.aliases.get(base_name) == "hashlib":
+                if node.attr.lower() in HASHLIB_METHODS:
+                    return node.attr
+        elif isinstance(node, ast.Name):
+            if node.id not in self.shadowed_names:
+                resolved = self.aliases.get(node.id)
+                if resolved and resolved.startswith("hashlib."):
+                    method = resolved.split(".", 1)[1]
+                    if method.lower() in HASHLIB_METHODS:
+                        return method
+        return None
+
+    def _emit_hashlib_ref(self, node: ast.AST) -> None:
+        """Emit a potential hash finding when a hashlib algorithm is referenced as a value."""
+        if self._in_compare_depth > 0 or self._in_annotation_depth > 0:
+            return
+        if id(node) in self.handled_ref_nodes:
+            return
+
+        raw_algo = self._extract_hashlib_ref_algo(node)
+        if not raw_algo:
+            return
+
+        catalog_entry = get_catalog_entry(raw_algo)
+        if catalog_entry is None:
+            return
+
+        self.handled_ref_nodes.add(id(node))
+        remediation = (
+            "Replace with hashlib.sha256 or hashlib.sha3_256."
+            if catalog_entry.risk_class == RiskClass.CLASSICAL_WEAK
+            else (catalog_entry.pqc_replacement or "No migration required.")
+        )
+        self._emit_finding(
+            node=node,
+            algorithm=catalog_entry.canonical_name,
+            api_or_library="hashlib",
+            operation=Operation.HASH,
+            risk_class=catalog_entry.risk_class,
+            explanation="algorithm referenced, not called; how it is used depends on the surrounding code",
+            remediation=remediation,
+            confidence=Confidence.POTENTIAL,
+            parameters={},
+        )
+
+    def _handle_hmac_call(self, node: ast.Call) -> bool:
+        """Detect hmac.new / hmac.HMAC only when digestmod is literal or direct hashlib reference."""
+        if isinstance(node.func, ast.Name) and node.func.id in self.shadowed_names:
+            return False
+
+        resolved_func = self._resolve_target(node.func)
+        if resolved_func not in ("hmac.new", "hmac.HMAC"):
+            return False
+
+        hmac_imported = "hmac" in self.aliases or any(
+            v == "hmac" or v.startswith("hmac.") for v in self.aliases.values()
+        )
+        if not hmac_imported:
+            return False
+
+        digest_node: ast.AST | None = None
+        for kw in node.keywords:
+            if kw.arg == "digestmod":
+                digest_node = kw.value
+                break
+        if digest_node is None and len(node.args) >= 3:
+            digest_node = node.args[2]
+
+        if digest_node is not None:
+            self.handled_ref_nodes.add(id(digest_node))
+
+        raw_algo: str | None = None
+        if isinstance(digest_node, ast.Constant) and isinstance(digest_node.value, str):
+            raw_algo = digest_node.value
+        elif digest_node is not None:
+            raw_algo = self._extract_hashlib_ref_algo(digest_node)
+
+        if raw_algo:
+            catalog_entry = get_catalog_entry(raw_algo)
+            if catalog_entry is not None:
+                remediation = (
+                    "Evaluate HMAC digest usage against current NIST guidance; upgrade to SHA-256 or SHA-384 where feasible."
+                    if catalog_entry.risk_class == RiskClass.CLASSICAL_WEAK
+                    else (catalog_entry.pqc_replacement or "No migration required.")
+                )
+                self._emit_finding(
+                    node=node,
+                    algorithm=catalog_entry.canonical_name,
+                    api_or_library="hmac",
+                    operation=Operation.HASH,
+                    risk_class=catalog_entry.risk_class,
+                    explanation=(
+                        f"hmac.new uses {catalog_entry.canonical_name} as the HMAC digest. "
+                        "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance."
+                    ),
+                    remediation=remediation,
+                    confidence=Confidence.CONFIRMED,
+                    parameters={},
+                )
+        self.handled_call_nodes.add(id(node))
+        return True
+
+    def _handle_hashlib_ast_call(self, node: ast.Call) -> bool:
         if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
             base_name = node.func.value.id
             attr_name = node.func.attr
             resolved_module = self.aliases.get(base_name, base_name)
-            if resolved_module == "hashlib":
-                self._handle_hashlib_call(node, attr_name, base_name=base_name)
+            if base_name not in self.shadowed_names and resolved_module == "hashlib":
+                return self._handle_hashlib_call(node, attr_name, base_name=base_name)
 
         elif isinstance(node.func, ast.Name):
             func_name = node.func.id
-            resolved_target = self.aliases.get(func_name)
-            if resolved_target and resolved_target.startswith("hashlib."):
-                attr_name = resolved_target.split(".", 1)[1]
-                self._handle_hashlib_call(node, attr_name, base_name="")
+            if func_name not in self.shadowed_names:
+                resolved_target = self.aliases.get(func_name)
+                if resolved_target and resolved_target.startswith("hashlib."):
+                    attr_name = resolved_target.split(".", 1)[1]
+                    return self._handle_hashlib_call(node, attr_name, base_name="")
+        return False
 
     def _is_cryptography_padding_node(self, node: ast.AST) -> bool:
         """
@@ -1044,10 +1270,50 @@ class PythonASTVisitor(ast.NodeVisitor):
             )
         return True
 
-    def _handle_hashlib_call(self, node: ast.Call, method_name: str, base_name: str = "hashlib") -> None:
+    def _handle_hashlib_call(self, node: ast.Call, method_name: str, base_name: str = "hashlib") -> bool:
+        method_lower = method_name.lower()
         raw_algo: str | None = None
 
-        if method_name.lower() == "new":
+        # Key derivation helpers: pbkdf2_hmac and scrypt
+        if method_lower in ("pbkdf2_hmac", "scrypt"):
+            hash_node: ast.AST | None = None
+            for kw in node.keywords:
+                if kw.arg in ("hash_name", "digestmod"):
+                    hash_node = kw.value
+                    break
+            if hash_node is None and method_lower == "pbkdf2_hmac" and node.args:
+                hash_node = node.args[0]
+
+            if hash_node is not None:
+                self.handled_ref_nodes.add(id(hash_node))
+                if isinstance(hash_node, ast.Constant) and isinstance(hash_node.value, str):
+                    raw_algo = hash_node.value
+                else:
+                    raw_algo = self._extract_hashlib_ref_algo(hash_node)
+
+            if raw_algo:
+                catalog_entry = get_catalog_entry(raw_algo)
+                if catalog_entry is not None:
+                    remediation = (
+                        "Replace with hashlib.sha256 or hashlib.sha3_256."
+                        if catalog_entry.risk_class == RiskClass.CLASSICAL_WEAK
+                        else (catalog_entry.pqc_replacement or "No migration required.")
+                    )
+                    self._emit_finding(
+                        node=node,
+                        algorithm=catalog_entry.canonical_name,
+                        api_or_library="hashlib",
+                        operation=Operation.HASH,
+                        risk_class=catalog_entry.risk_class,
+                        explanation=f"hashlib.{method_lower} uses {catalog_entry.canonical_name} as the KDF digest.",
+                        remediation=remediation,
+                        confidence=Confidence.CONFIRMED,
+                        parameters={},
+                    )
+            self.handled_call_nodes.add(id(node))
+            return True
+
+        if method_lower == "new":
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 raw_algo = node.args[0].value
             else:
@@ -1055,11 +1321,11 @@ class PythonASTVisitor(ast.NodeVisitor):
                     if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
                         raw_algo = kw.value.value
                         break
-        elif method_name.lower() in HASHLIB_METHODS:
+        elif method_lower in HASHLIB_METHODS:
             raw_algo = method_name
 
         if not raw_algo:
-            return
+            return False
 
         confidence = Confidence.CONFIRMED
         for kw in node.keywords:
@@ -1070,7 +1336,7 @@ class PythonASTVisitor(ast.NodeVisitor):
 
         catalog_entry = get_catalog_entry(raw_algo)
         if catalog_entry is None:
-            return
+            return False
 
         line_no = node.lineno
         evidence = self._extract_evidence(node)
@@ -1126,6 +1392,7 @@ class PythonASTVisitor(ast.NodeVisitor):
         )
         self.findings.append(finding)
         self.handled_call_nodes.add(id(node))
+        return True
 
     def _emit_finding(
         self,

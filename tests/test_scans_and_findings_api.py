@@ -55,7 +55,7 @@ def test_post_project_scans_happy_path(client: TestClient):
 
     assert data["project_id"] == project_id
     assert data["status"] == "completed"
-    assert SCANNER_VERSION == "0.2.0"
+    assert SCANNER_VERSION == "0.3.0"
     assert data["scanner_version"] == SCANNER_VERSION
     assert data["languages"] == ["python"]
     assert data["error"] is None
