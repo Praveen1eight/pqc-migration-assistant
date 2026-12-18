@@ -22,9 +22,11 @@ Each task below is a complete prompt. Do one task per chat message. After the ag
 8. Never label anything "safe" or "secure". The class `no_known_quantum_risk` is shown as "No known quantum risk".
 9. Never claim PQC library compatibility. Library status stays "unverified".
 10. Do not take screenshots or use browser tools. I will look myself.
-11. At the end, list **every file you changed** (also files you did not plan to change) and update `PROGRESS.md`.
+11. At the end, update docs/STATUS.md in place (never PROGRESS.md; do not read PROGRESS.md) and list every file you changed, including unplanned ones.
+13. Never run git add, git commit, git tag or git push. 
 12. Do not change files outside the task. If something else looks wrong, report it and stop; do not fix it.
-
+14.  If the same error persists after two attempts, stop and report the exact error. Do not keep trying and do not change unrelated files.
+15. Read docs/STATUS.md first; it names the current task.
 ---
 
 ## 2. Checks you run after every agent task (2 minutes)
@@ -193,6 +195,8 @@ The output is Markdown tables you can paste into the paper and the README. Quote
 Commit **before** running the corpus again so the recorded commit describes exactly the code that ran.
 
 ### 5.6 Task: "scanner v0.3.0" (give this to the agent after labeling)
+
+Items 1 and 2 are already implemented in commit 4943c23. First review that code against the spec in items 1 and 2 (allowed contexts, comparison and annotation exclusions, HMAC literals only). Report any gaps, add the missing trap tests, and fix gaps test-first. Then implement items 3 to 9. Item 8 comes from my labeling notes in results/notes.md; read that file.
 
 Before sending, add the false positives you found in labeling to item 8.
 

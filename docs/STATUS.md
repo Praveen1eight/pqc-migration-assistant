@@ -1,0 +1,126 @@
+# STATUS: PQC Migration Assistant (single source of truth)
+
+Save as `docs/STATUS.md`. Keep it under 150 lines. Details and full task prompts live in `docs/PLAYBOOK.md`.
+This file replaces `PROGRESS.md` as the thing the agent reads and updates. `PROGRESS.md` is an archive; do not read it.
+
+Last updated: (agent: write today's date here)
+Team: Praveen Raja V, Pranav Ameta. Guide: Dr R Sheeba.
+
+## 1. What this project is (honest summary, safe to show the guide)
+
+A web app (React + FastAPI + SQL) that statically scans Python projects for cryptography, classifies each finding by quantum risk (quantum_vulnerable, classical_weak, quantum_reduced_margin, no_known_quantum_risk, unknown), shows evidence (file, line, snippet), and gives rule-based NIST PQC recommendations (FIPS 203/204/205). The scanner never executes scanned code. No AI is used for findings.
+Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings); accuracy on real code is NOT yet measured (labeling pending). Python only. Postgres/Docker unverified (tests run on SQLite). Library compatibility for PQC is unverified by design.
+
+## 2. Current state (update after every task)
+
+- Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
+- Tests: 235 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
+- Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
+
+## 3. Current task
+
+> **S1: validation script output changes** (PLAYBOOK section 5.5). Then the human reviews the diff and commits.
+
+(Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
+
+## 4. Done
+
+- Phase 1: backend skeleton, models, database, projects API, stats API, tables created at startup for SQLite, docker-compose (unverified), env example.
+- Frontend: Vite + React + TS + Tailwind + shadcn, teal theme, layout, command palette, 11 pages. Built pages: Projects, Scanner (upload + summary), Inventory (filters, evidence), Risk Assessment, Recommendations (last two not yet verified in the browser by the human).
+- Scanner: file walker, language detection, algorithm catalog, Python adapter (hashlib, cryptography, PyCryptodome, ssl, PyJWT), AST padding resolution, RSA verify, key and certificate load detection (unknown, review tier), dependency analysis, safe ZIP extraction with tests, scan service, scan API, stats API, CBOM export (not validated against the schema).
+- Phase 3: knowledge base (NIST section references UNVERIFIED), recommendation engine, priority tiers, risk summary API.
+- Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
+- Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
+
+## 5. Remaining steps (27 total; the minimum finish line is marked **MIN**)
+
+Validation and scanner
+- S1 **MIN** Validation script output changes (--out, warnings.csv, project_dirty) [PLAYBOOK 5.5]
+- S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
+- S3 **MIN** Scanner v0.3.0 task (review existing hash/HMAC code, add path, dependency, key-load, none fixes and labeling fixes) [5.6]
+- S4 **MIN** Human reviews diff, commits, tags `scanner-v0.3.0`
+- S5 **MIN** Rerun corpus into `results\v0.3.0`, compare with v0.2.0, label added and removed findings [5.7]
+- S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
+
+Polish current features
+- S7 **MIN** Dashboard charts connected to stats (dependency findings excluded) [6.1]
+- S8 **MIN** Recommendations display fix (classical replacement, no NIST badge for key-load/keygen) [6.2]
+- S9 CBOM download button and schema check [6.3]
+- S10 Lazy-load routes (bundle is about 870 kB) [6.4]
+- S11 **MIN** Verify NIST section references in `pqc_kb.json` by hand against the PDFs [6.7] (human only)
+
+Infrastructure
+- S12 Alembic migrations [6.5]
+- S13 Postgres verification with Docker [6.6] (human installs Docker first)
+- S14 **MIN** CI workflow [9.2]
+
+Migration workflow (Phase 5)
+- S15 Migration plan [8.1]
+- S16 Patch proposals (verifiable cases only) [8.2]
+- S17 Approval and audit log, diff view [8.3]
+- S18 Sandbox design (Planning mode) [8.4]
+- S19 Sandbox implementation [8.5]
+
+Reports and release (Phase 6)
+- S20 **MIN** Reports: JSON, CSV, printable HTML [9.1]
+- S21 End-to-end test [9.3]
+- S22 **MIN** Docs, README with measured results, license, public-readiness checks [9.5, 9.6]
+
+AI layer (Phase 4, optional)
+- S23 Ollama client [7.1]
+- S24 NIST ingestion [7.2]
+- S25 Grounded explainer [7.3]
+- S26 LangGraph workflow [7.4]
+- S27 AI API and UI [7.5]
+
+Optional later: key-type inference [6.8], authentication [9.4], Java and JS/TS adapters [9.7].
+Paper (separate track, human writing): fill `paper.tex` with measured results after S5/S6, ask the guide for venue and page limit, never invent numbers.
+
+**Minimum finish line = 13 steps** (S1 to S8, S11, S14, S20, S22, plus S2 labeling time). Full list = 27 steps plus the paper.
+Rough estimate (not measured): each step about 30 to 45 minutes of your time including checks; labeling about 1.5 hours. Minimum about 10 to 12 hours, full about 25 hours, spread over your available days.
+
+## 6. Known issues and open items
+
+- NIST section references in `pqc_kb.json` are unverified (S11).
+- `expected_recommendations.json` is a snapshot of engine output, not independent ground truth; read it once by hand.
+- Known false negatives: key passed as parameter to sign(); hmac with non-literal digest; libraries that implement algorithms themselves (python-rsa, python-ecdsa); key type after key-load.
+- Path classification: `dummyserver/`, `speed.py` classed as production; `example` and `vendored` never triggered on the corpus.
+- Risk class is context-blind (SHA-1 inside HMAC is not like SHA-1 for signatures).
+- The 7 findings with algorithm `none` (probably JWT alg none) are unexplained.
+- CBOM export not validated against the CycloneDX schema.
+- Postgres and Docker unverified. Dev database is SQLite (`dev.db`, gitignored).
+- Corpus is a hand-picked convenience sample; do not generalise to all Python.
+- Leaked-in-chat dev passwords were never committed; use a fresh random password for Postgres in your own `.env` only.
+
+## 7. Protocol
+
+### Agent (Antigravity)
+1. At the start read ONLY this file and the PLAYBOOK section 1 plus the section named in "Current task". Do not read `PROGRESS.md`. Do not re-read files you already read.
+2. Do exactly the current task, test first, then STOP.
+3. Never read `.env`, `*.db` or `transcript.jsonl`. Never run anything inside `C:\Users\Prave\scan-corpus`.
+4. **Do not commit, tag or push.** The human does that.
+5. At the end update THIS file in place (do not append logs): move the task to Done (one line), set the next task in section 3, update section 2 (test count, version), update section 6 if you found new issues. Keep it under 150 lines.
+6. Final report format (keep it short): files changed (all of them, including unplanned ones), `pytest -q` last 15 lines, what you did not do, anything suspicious.
+
+### Human
+1. Run PLAYBOOK section 2 checks. Compare `git diff --stat` with the agent's list.
+2. Review the diff. In the Source Control panel stage only the task's files, read the generated message, commit, push.
+3. Tag releases yourself (`git tag scanner-v0.3.0`; push the tag).
+4. If a step fails twice, send the step number and the last 30 lines of the error to Claude.
+
+## 8. Resume prompts (copy, paste, go)
+
+**Antigravity (new chat):**
+```
+Read docs/STATUS.md and docs/PLAYBOOK.md section 1. Do exactly the task under "Current task" in STATUS.md, using its prompt in PLAYBOOK.md. Then update docs/STATUS.md as described in its Protocol section and STOP. Do not commit, tag or push.
+```
+
+**Claude (new chat, saves your usage limit):**
+```
+Project: PQC Migration Assistant. My status file is below. Please answer only this question: <one question>.
+<paste docs/STATUS.md>
+<paste only the last 20 to 30 lines of the relevant output>
+```
+
+**Tips to save Claude usage:** start a fresh chat for each problem; never paste full pytest output or tracebacks (use `| Select-Object -Last 20`); ask one question per message; use the agent plus PLAYBOOK for routine steps and Claude only for reviews and failures.
