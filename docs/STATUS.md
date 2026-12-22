@@ -3,7 +3,7 @@
 Save as `docs/STATUS.md`. Keep it under 150 lines. Details and full task prompts live in `docs/PLAYBOOK.md`.
 This file replaces `PROGRESS.md` as the thing the agent reads and updates. `PROGRESS.md` is an archive; do not read it.
 
-Last updated: 2026-12-18
+Last updated: 2026-12-22
 Team: Praveen Raja V, Pranav Ameta. Guide: Dr R Sheeba.
 
 ## 1. What this project is (honest summary, safe to show the guide)
@@ -14,13 +14,14 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 ## 2. Current state (update after every task)
 
 - Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
-- Tests: 237 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Tests: 238 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S2: Label production findings by hand, both authors, 15 shared rows first** (PLAYBOOK section 5.2, human only). Then **S3: Scanner v0.3.0** (PLAYBOOK section 5.6).
+> **S8: Recommendations display fix** (PLAYBOOK section 6.2). Then the human reviews the diff and commits.
+> (S2, labeling, is human-only and in progress. S3 starts only after the labeling notes exist in results/notes.md.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -32,9 +33,10 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - Phase 3: knowledge base (NIST section references UNVERIFIED), recommendation engine, priority tiers, risk summary API.
 - Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
 - S1: `scripts/validate_repos.py` updated with `--out`, `warnings.csv`, `project_dirty`/`input_folder`/`scanner_tag` in `run_info.json`, and dirty-tree warning (tests added).
+- S7: Dashboard charts connected to `GET /api/v1/stats` (Recharts, empty states, "No known quantum risk") and dependency findings excluded from stats/charts (tests added).
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (26 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (25 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -44,7 +46,6 @@ Validation and scanner
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
-- S7 **MIN** Dashboard charts connected to stats (dependency findings excluded) [6.1]
 - S8 **MIN** Recommendations display fix (classical replacement, no NIST badge for key-load/keygen) [6.2]
 - S9 CBOM download button and schema check [6.3]
 - S10 Lazy-load routes (bundle is about 870 kB) [6.4]

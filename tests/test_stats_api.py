@@ -214,7 +214,8 @@ async def test_stats_aggregates_risk_class_language_per_scan_and_over_time(
 
     assert data["projects"] == 2
     assert data["scans"] == 3
-    assert data["findings"] == 7
+    # Dependency findings (scan3 pyjwt) must be excluded from stats/chart aggregates
+    assert data["findings"] == 6
     assert data["quantum_vulnerable"] == 3
 
     assert data["findings_by_risk_class"] == [
@@ -222,14 +223,12 @@ async def test_stats_aggregates_risk_class_language_per_scan_and_over_time(
         {"risk_class": "classical_weak", "count": 1},
         {"risk_class": "no_known_quantum_risk", "count": 1},
         {"risk_class": "quantum_reduced_margin", "count": 1},
-        {"risk_class": "unknown", "count": 1},
     ]
 
     assert data["findings_by_language"] == [
         {"language": "python", "count": 3},
         {"language": "javascript", "count": 2},
         {"language": "java", "count": 1},
-        {"language": "typescript", "count": 1},
     ]
 
     assert data["findings_per_scan"] == [
@@ -255,15 +254,64 @@ async def test_stats_aggregates_risk_class_language_per_scan_and_over_time(
             "project_name": "Web Gateway",
             "status": "completed",
             "created_at": "2026-11-05T18:45:00Z",
-            "count": 3,
+            "count": 2,
         },
     ]
 
     assert data["findings_over_time"] == [
         {"date": "2026-11-01", "count": 4},
         {"date": "2026-11-02", "count": 1},
-        {"date": "2026-11-05", "count": 2},
+        {"date": "2026-11-05", "count": 1},
     ]
+
+
+@pytest.mark.asyncio
+async def test_stats_excludes_dependency_only_scan_from_charts_but_keeps_zero_count(
+    client: TestClient, db_session
+):
+    """Scans with only dependency findings appear in findings_per_scan with count 0 and empty chart series."""
+    async with db_session as session:
+        project = ProjectTable(name="DepsOnly", description="Dependency manifest scan")
+        session.add(project)
+        await session.flush()
+
+        scan = ScanTable(
+            project_id=project.id,
+            status="completed",
+            source_path="/sandbox/deps",
+            scanner_version="0.3.0",
+            languages=["python"],
+        )
+        session.add(scan)
+        await session.flush()
+
+        session.add(
+            _make_finding(
+                scan.id,
+                algorithm="cryptography",
+                language=SupportedLanguage.PYTHON.value,
+                risk_class=RiskClass.UNKNOWN.value,
+                operation=Operation.DEPENDENCY.value,
+            )
+        )
+        await session.commit()
+        scan_id = str(scan.id)
+
+    resp = client.get("/api/v1/stats")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["projects"] == 1
+    assert data["scans"] == 1
+    assert data["findings"] == 0
+    assert data["quantum_vulnerable"] == 0
+    assert data["findings_by_risk_class"] == []
+    assert data["findings_by_language"] == []
+    assert data["findings_by_algorithm"] == []
+    assert data["findings_over_time"] == []
+    assert len(data["findings_per_scan"]) == 1
+    assert data["findings_per_scan"][0]["scan_id"] == scan_id
+    assert data["findings_per_scan"][0]["count"] == 0
 
 
 @pytest.mark.asyncio

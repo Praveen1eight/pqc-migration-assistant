@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.db.tables import FindingTable, ProjectTable, ScanTable
-from app.models.finding import RiskClass
+from app.models.finding import Operation, RiskClass
 from app.models.stats import (
     AlgorithmCount,
     FindingsOverTimePoint,
@@ -44,10 +44,11 @@ async def _group_finding_counts(
     column: ColumnElement[str],
     limit: int | None = None,
 ) -> list[tuple[str, int]]:
-    """Count findings grouped by a string column ordered by frequency then name."""
+    """Count code findings grouped by a string column ordered by frequency then name (excludes dependencies)."""
     count_col = func.count(FindingTable.id).label("count")
     stmt = (
         select(column.label("group_key"), count_col)
+        .where(FindingTable.operation != Operation.DEPENDENCY.value)
         .group_by(column)
         .order_by(count_col.desc(), column.asc())
     )
@@ -58,7 +59,7 @@ async def _group_finding_counts(
 
 
 async def _get_findings_per_scan(db: AsyncSession) -> list[ScanFindingCount]:
-    """Return finding counts for every recorded scan in chronological order."""
+    """Return code finding counts for every recorded scan in chronological order (excludes dependencies)."""
     stmt = (
         select(
             ScanTable.id.label("scan_id"),
@@ -70,7 +71,13 @@ async def _get_findings_per_scan(db: AsyncSession) -> list[ScanFindingCount]:
         )
         .select_from(ScanTable)
         .outerjoin(ProjectTable, ProjectTable.id == ScanTable.project_id)
-        .outerjoin(FindingTable, FindingTable.scan_id == ScanTable.id)
+        .outerjoin(
+            FindingTable,
+            and_(
+                FindingTable.scan_id == ScanTable.id,
+                FindingTable.operation != Operation.DEPENDENCY.value,
+            ),
+        )
         .group_by(
             ScanTable.id,
             ScanTable.project_id,
@@ -95,13 +102,14 @@ async def _get_findings_per_scan(db: AsyncSession) -> list[ScanFindingCount]:
 
 
 async def _get_findings_over_time(db: AsyncSession) -> list[FindingsOverTimePoint]:
-    """Return daily finding totals ordered chronologically by UTC date."""
+    """Return daily code finding totals ordered chronologically by UTC date (excludes dependencies)."""
     date_expr = _utc_date_bucket_expr(db, FindingTable.created_at)
     stmt = (
         select(
             date_expr.label("date_bucket"),
             func.count(FindingTable.id).label("count"),
         )
+        .where(FindingTable.operation != Operation.DEPENDENCY.value)
         .group_by(date_expr)
         .order_by(date_expr.asc())
     )
