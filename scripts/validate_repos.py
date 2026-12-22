@@ -7,7 +7,8 @@ runs the directory walker, Python AST adapter, and static dependency analysis,
 and writes structured validation outputs:
 - findings.csv (repo, file, line, algorithm, risk_class, confidence, operation, evidence, path_kind)
 - summary.csv  (per repo: file count, Python file count, counts by risk class and confidence, runtime, parse warnings)
-- run_info.json (scanner version, git rev-parse HEAD for this project, date, repos with commit hashes from .git)
+- warnings.csv (repo, file, error_type, line)
+- run_info.json (scanner version, scanner git tag, git rev-parse HEAD, project_dirty, input_folder, date, repos with commit hashes)
 
 Static analysis only: never imports or executes scanned code, never runs pip or tests inside repos.
 """
@@ -70,6 +71,13 @@ SUMMARY_FIELDNAMES = [
     "vendored",
     "runtime_seconds",
     "parse_warnings",
+]
+
+WARNINGS_FIELDNAMES = [
+    "repo",
+    "file",
+    "error_type",
+    "line",
 ]
 
 
@@ -165,12 +173,12 @@ def read_repo_commit_from_git_dir(repo_dir: Path) -> str | None:
     return head_content
 
 
-def get_project_git_head() -> str | None:
+def get_project_git_head(repo_root: Path = REPO_ROOT) -> str | None:
     """Run git rev-parse HEAD for this project repository."""
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "HEAD"],
-            cwd=REPO_ROOT,
+            cwd=repo_root,
             text=True,
             stderr=subprocess.DEVNULL,
         )
@@ -179,16 +187,76 @@ def get_project_git_head() -> str | None:
         return None
 
 
+def is_project_git_dirty(repo_root: Path = REPO_ROOT) -> bool:
+    """Return True if git status --porcelain in this project shows uncommitted changes."""
+    try:
+        out = subprocess.check_output(
+            ["git", "status", "--porcelain"],
+            cwd=repo_root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        return bool(out.strip())
+    except Exception:
+        return False
+
+
+def get_project_git_tag(repo_root: Path = REPO_ROOT) -> str | None:
+    """Return the exact git tag pointing at HEAD if present, otherwise None."""
+    try:
+        out = subprocess.check_output(
+            ["git", "describe", "--tags", "--exact-match"],
+            cwd=repo_root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        return out.strip() or None
+    except Exception:
+        return None
+
+
+def _format_warning_row(repo_name: str, repo_dir: Path, warning: Any) -> dict[str, str | int]:
+    """Convert a ScanWarning into a normalized warnings.csv row (repo, file, error_type, line)."""
+    raw_file = str(getattr(warning, "file_path", ""))
+    try:
+        rel_file = Path(raw_file).resolve().relative_to(repo_dir.resolve()).as_posix()
+    except (OSError, ValueError):
+        rel_file = Path(raw_file).as_posix() if raw_file else ""
+
+    msg = str(getattr(warning, "message", ""))
+    msg_lower = msg.lower()
+    if msg.startswith("Syntax error"):
+        error_type = "SyntaxError"
+    elif msg.startswith("Failed to read file"):
+        error_type = (
+            "UnicodeDecodeError"
+            if ("decode" in msg_lower or "codec" in msg_lower)
+            else "ReadError"
+        )
+    elif "toml" in msg_lower:
+        error_type = "TOMLDecodeError"
+    else:
+        error_type = msg.split(":", 1)[0].strip() or "ScanWarning"
+
+    line_no = getattr(warning, "line_number", None)
+    return {
+        "repo": repo_name,
+        "file": rel_file,
+        "error_type": error_type,
+        "line": line_no if line_no is not None else "",
+    }
+
+
 def _enum_str(val: Any) -> str:
     return val.value if hasattr(val, "value") else str(val)
 
 
-def scan_single_repo_with_metrics(
+def scan_single_repo_full(
     repo_name: str, repo_dir: Path
-) -> tuple[list[dict[str, str | int]], dict[str, str | int | float]]:
+) -> tuple[list[dict[str, str | int]], dict[str, str | int | float], list[dict[str, str | int]]]:
     """
     Perform static analysis across a single repository directory.
-    Returns (findings_rows, summary_row).
+    Returns (findings_rows, summary_row, warning_rows).
     Never executes or imports repository code.
     """
     start = time.perf_counter()
@@ -234,6 +302,11 @@ def scan_single_repo_with_metrics(
         key=lambda r: (str(r["repo"]), str(r["file"]), int(r["line"]), str(r["algorithm"]))
     )
 
+    warning_rows = [_format_warning_row(repo_name, repo_dir, w) for w in adapter.warnings]
+    warning_rows.sort(
+        key=lambda r: (str(r["repo"]), str(r["file"]), str(r["line"]), str(r["error_type"]))
+    )
+
     risk_counts = Counter(str(r["risk_class"]) for r in findings_rows)
     conf_counts = Counter(str(r["confidence"]) for r in findings_rows)
     path_counts = Counter(str(r["path_kind"]) for r in findings_rows)
@@ -259,6 +332,14 @@ def scan_single_repo_with_metrics(
         "parse_warnings": len(adapter.warnings),
     }
 
+    return findings_rows, summary_row, warning_rows
+
+
+def scan_single_repo_with_metrics(
+    repo_name: str, repo_dir: Path
+) -> tuple[list[dict[str, str | int]], dict[str, str | int | float]]:
+    """Backwards-compatible helper returning (findings_rows, summary_row)."""
+    findings_rows, summary_row, _ = scan_single_repo_full(repo_name, repo_dir)
     return findings_rows, summary_row
 
 
@@ -332,26 +413,39 @@ def write_outputs(
     summary_rows: list[dict[str, str | int | float]],
     repo_metadata: list[dict[str, str | None]],
     output_dir: Path,
-) -> tuple[Path, Path, Path]:
+    warning_rows: list[dict[str, str | int]] | None = None,
+    input_folder: str | None = None,
+    project_dirty: bool | None = None,
+) -> tuple[Path, Path, Path, Path]:
     """
-    Write findings.csv, summary.csv, and run_info.json into output_dir.
+    Write findings.csv, summary.csv, warnings.csv, and run_info.json into output_dir.
     """
     findings_csv, summary_csv = write_csv_reports(
         all_findings=all_findings,
         output_dir=output_dir,
         summary_rows=summary_rows,
     )
-    run_info_json = output_dir / "run_info.json"
 
+    warnings_csv = output_dir / "warnings.csv"
+    with warnings_csv.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=WARNINGS_FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(warning_rows or [])
+
+    run_info_json = output_dir / "run_info.json"
+    dirty = is_project_git_dirty() if project_dirty is None else project_dirty
     run_info = {
         "scanner_version": SCANNER_VERSION,
+        "scanner_tag": get_project_git_tag(),
         "project_commit": get_project_git_head(),
+        "project_dirty": dirty,
+        "input_folder": input_folder,
         "date": datetime.now(timezone.utc).isoformat(),
         "repos": repo_metadata,
     }
     run_info_json.write_text(json.dumps(run_info, indent=2) + "\n", encoding="utf-8")
 
-    return findings_csv, summary_csv, run_info_json
+    return findings_csv, summary_csv, warnings_csv, run_info_json
 
 
 def main() -> int:
@@ -371,10 +465,12 @@ def main() -> int:
         help="Optional positional output folder (defaults to results/)",
     )
     parser.add_argument(
+        "--out",
         "--output-dir",
         "-o",
+        dest="output_dir",
         default=None,
-        help="Output folder for findings.csv, summary.csv, and run_info.json (defaults to results/)",
+        help="Output folder for findings.csv, summary.csv, warnings.csv, and run_info.json (defaults to results)",
     )
     args = parser.parse_args()
 
@@ -387,6 +483,12 @@ def main() -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    dirty = is_project_git_dirty()
+    if dirty:
+        print(
+            "WARNING: working tree is dirty (uncommitted changes); recorded commit may not match disk."
+        )
+
     print(f"Scanner version: {SCANNER_VERSION}")
     print(f"Discovered {len(repos)} repository folder(s) in {target_dir.resolve()}:")
     for name, path in repos:
@@ -394,11 +496,12 @@ def main() -> int:
 
     all_findings: list[dict[str, str | int]] = []
     summary_rows: list[dict[str, str | int | float]] = []
+    all_warnings: list[dict[str, str | int]] = []
     repo_metadata: list[dict[str, str | None]] = []
 
     for name, path in repos:
         print(f"\nScanning repository '{name}' statically...")
-        findings, summary_row = scan_single_repo_with_metrics(name, path)
+        findings, summary_row, warning_rows = scan_single_repo_full(name, path)
         commit_hash = read_repo_commit_from_git_dir(path)
         print(
             f"  Files: {summary_row['file_count']} ({summary_row['python_file_count']} Python), "
@@ -408,6 +511,7 @@ def main() -> int:
         )
         all_findings.extend(findings)
         summary_rows.append(summary_row)
+        all_warnings.extend(warning_rows)
         repo_metadata.append(
             {
                 "name": name,
@@ -416,15 +520,19 @@ def main() -> int:
             }
         )
 
-    findings_file, summary_file, run_info_file = write_outputs(
+    findings_file, summary_file, warnings_file, run_info_file = write_outputs(
         all_findings=all_findings,
         summary_rows=summary_rows,
         repo_metadata=repo_metadata,
         output_dir=out_dir,
+        warning_rows=all_warnings,
+        input_folder=str(target_dir.resolve()),
+        project_dirty=dirty,
     )
     print("\nGenerated Reports:")
     print(f"  Findings: {findings_file.resolve()} ({len(all_findings)} rows)")
     print(f"  Summary:  {summary_file.resolve()}")
+    print(f"  Warnings: {warnings_file.resolve()} ({len(all_warnings)} rows)")
     print(f"  Run info: {run_info_file.resolve()}")
 
     if all_findings:
