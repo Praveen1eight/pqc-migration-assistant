@@ -20,8 +20,8 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 
 ## 3. Current task
 
-> **S10: Lazy-load routes** (PLAYBOOK section 6.4). Then the human reviews the diff and commits.
-> (S2, labeling, is human-only and in progress. S3 starts only after the labeling notes exist in results/notes.md.)
+> **S14: CI workflow** (PLAYBOOK section 9.2, next in `docs/PROMPTS.md` order). Then the human reviews the diff and commits.
+> (S2, labeling, and S11, NIST verification, are human-only. S3 starts only after the labeling notes exist in results/notes.md.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -36,9 +36,10 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - S7: Dashboard charts connected to `GET /api/v1/stats` (Recharts, empty states, "No known quantum risk") and dependency findings excluded from stats/charts (tests added).
 - S8: Recommendations page updated to show "Classical replacement: <value>" with "Not a quantum issue; no PQC algorithm applies", "Determine the key type or purpose first" (no NIST badge) for key-load/keygen, and "Hybrid may apply, see reason".
 - S9: Download CBOM buttons added on Scanner result and Reports pages; offline CycloneDX 1.6 JSON schema validation tests added using `jsonschema` (dev dependency) and local official schema fixtures.
+- S10: Route-level `React.lazy` and `Suspense` with `Skeleton` fallback added for all 11 pages in `App.tsx` (main chunk 879.46 kB -> 353.93 kB).
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (23 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (22 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -48,7 +49,6 @@ Validation and scanner
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
-- S10 Lazy-load routes (bundle is about 870 kB) [6.4]
 - S11 **MIN** Verify NIST section references in `pqc_kb.json` by hand against the PDFs [6.7] (human only)
 
 Infrastructure
