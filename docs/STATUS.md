@@ -3,7 +3,7 @@
 Save as `docs/STATUS.md`. Keep it under 150 lines. Details and full task prompts live in `docs/PLAYBOOK.md`.
 This file replaces `PROGRESS.md` as the thing the agent reads and updates. `PROGRESS.md` is an archive; do not read it.
 
-Last updated: 2026-12-22
+Last updated: 2026-12-25
 Team: Praveen Raja V, Pranav Ameta. Guide: Dr R Sheeba.
 
 ## 1. What this project is (honest summary, safe to show the guide)
@@ -14,13 +14,13 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 ## 2. Current state (update after every task)
 
 - Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
-- Tests: 238 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Tests: 241 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S9: CBOM download button and schema check** (PLAYBOOK section 6.3). Then the human reviews the diff and commits.
+> **S10: Lazy-load routes** (PLAYBOOK section 6.4). Then the human reviews the diff and commits.
 > (S2, labeling, is human-only and in progress. S3 starts only after the labeling notes exist in results/notes.md.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
@@ -29,15 +29,16 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 
 - Phase 1: backend skeleton, models, database, projects API, stats API, tables created at startup for SQLite, docker-compose (unverified), env example.
 - Frontend: Vite + React + TS + Tailwind + shadcn, teal theme, layout, command palette, 11 pages. Built pages: Projects, Scanner (upload + summary), Inventory (filters, evidence), Risk Assessment, Recommendations (last two not yet verified in the browser by the human).
-- Scanner: file walker, language detection, algorithm catalog, Python adapter (hashlib, cryptography, PyCryptodome, ssl, PyJWT), AST padding resolution, RSA verify, key and certificate load detection (unknown, review tier), dependency analysis, safe ZIP extraction with tests, scan service, scan API, stats API, CBOM export (not validated against the schema).
+- Scanner: file walker, language detection, algorithm catalog, Python adapter (hashlib, cryptography, PyCryptodome, ssl, PyJWT), AST padding resolution, RSA verify, key and certificate load detection (unknown, review tier), dependency analysis, safe ZIP extraction with tests, scan service, scan API, stats API, CBOM export.
 - Phase 3: knowledge base (NIST section references UNVERIFIED), recommendation engine, priority tiers, risk summary API.
 - Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
 - S1: `scripts/validate_repos.py` updated with `--out`, `warnings.csv`, `project_dirty`/`input_folder`/`scanner_tag` in `run_info.json`, and dirty-tree warning (tests added).
 - S7: Dashboard charts connected to `GET /api/v1/stats` (Recharts, empty states, "No known quantum risk") and dependency findings excluded from stats/charts (tests added).
 - S8: Recommendations page updated to show "Classical replacement: <value>" with "Not a quantum issue; no PQC algorithm applies", "Determine the key type or purpose first" (no NIST badge) for key-load/keygen, and "Hybrid may apply, see reason".
+- S9: Download CBOM buttons added on Scanner result and Reports pages; offline CycloneDX 1.6 JSON schema validation tests added using `jsonschema` (dev dependency) and local official schema fixtures.
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (24 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (23 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -47,7 +48,6 @@ Validation and scanner
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
-- S9 CBOM download button and schema check [6.3]
 - S10 Lazy-load routes (bundle is about 870 kB) [6.4]
 - S11 **MIN** Verify NIST section references in `pqc_kb.json` by hand against the PDFs [6.7] (human only)
 
@@ -89,10 +89,14 @@ Rough estimate (not measured): each step about 30 to 45 minutes of your time inc
 - Path classification: `dummyserver/`, `speed.py` classed as production; `example` and `vendored` never triggered on the corpus.
 - Risk class is context-blind (SHA-1 inside HMAC is not like SHA-1 for signatures).
 - The 7 findings with algorithm `none` (probably JWT alg none) are unexplained.
-- CBOM export not validated against the CycloneDX schema.
 - Postgres and Docker unverified. Dev database is SQLite (`dev.db`, gitignored).
 - Corpus is a hand-picked convenience sample; do not generalise to all Python.
 - Leaked-in-chat dev passwords were never committed; use a fresh random password for Postgres in your own `.env` only.
+- SHA-256 explanation wrongly claims 256-bit quantum preimage resistance (Grover gives about 128). Fix in S3.
+- HMAC SHA-256 explanation mentions SHA-1. Fix in S3.
+- HS256 is exported with primitive "signature"; it should be "mac". Fix in S3.
+- Remediation text says AES-256 is "post-quantum safe"; reword. Fix in S3.
+- ZIPs made with Windows Compress-Archive can be rejected for backslash paths. Document in README (S22).
 
 ## 7. Protocol
 

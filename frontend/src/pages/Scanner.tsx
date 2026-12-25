@@ -9,6 +9,7 @@ import {
 import { Link } from "react-router-dom"
 import {
   AlertTriangle,
+  Download,
   FileArchive,
   FolderKanban,
   Loader2,
@@ -48,6 +49,7 @@ import {
   type Scan,
   type ScanStatus,
 } from "@/lib/api"
+import { downloadScanCbom } from "@/lib/cbom"
 import { cn } from "@/lib/utils"
 
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -241,10 +243,42 @@ function ErrorBanner({
 }
 
 function ScanResultSummary({ scan }: { scan: Scan }) {
+  const { toast } = useToast()
+  const [downloadingScanId, setDownloadingScanId] = useState<string | null>(null)
+  const [cbomErrorState, setCbomErrorState] = useState<{
+    scanId: string
+    message: string
+  } | null>(null)
+
   const statusMeta = STATUS_DISPLAY[scan.status]
   const summary = summarizeFindings(scan.findings)
   const duration = formatDuration(scan.started_at, scan.completed_at)
   const visibleFindings = scan.findings.slice(0, PREVIEW_FINDINGS_LIMIT)
+  const isDownloadingCbom = downloadingScanId === scan.id
+  const cbomError = cbomErrorState?.scanId === scan.id ? cbomErrorState.message : null
+
+  const handleDownloadCbom = async () => {
+    setDownloadingScanId(scan.id)
+    setCbomErrorState(null)
+    try {
+      const result = await downloadScanCbom(scan.id)
+      toast({
+        title: "CBOM Downloaded",
+        description: `Saved ${result.filename} (${result.componentCount} components).`,
+      })
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to download CBOM JSON"
+      setCbomErrorState({ scanId: scan.id, message })
+      toast({
+        title: "CBOM Download Failed",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setDownloadingScanId((prev) => (prev === scan.id ? null : prev))
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -280,23 +314,66 @@ function ScanResultSummary({ scan }: { scan: Scan }) {
                 )}
               </CardDescription>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {scan.languages.length > 0 ? (
-                scan.languages.map((lang) => (
-                  <Badge key={lang} variant="secondary" className="text-[11px] font-mono">
-                    {lang}
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {scan.languages.length > 0 ? (
+                  scan.languages.map((lang) => (
+                    <Badge key={lang} variant="secondary" className="text-[11px] font-mono">
+                      {lang}
+                    </Badge>
+                  ))
+                ) : (
+                  <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                    No supported languages detected
                   </Badge>
-                ))
-              ) : (
-                <Badge variant="outline" className="text-[11px] text-muted-foreground">
-                  No supported languages detected
-                </Badge>
-              )}
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleDownloadCbom()}
+                disabled={isDownloadingCbom || scan.status !== "completed"}
+                className="h-8 gap-1.5 text-xs"
+              >
+                {isDownloadingCbom ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+                    Downloading CBOM...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-3.5 w-3.5 stroke-[1.5]" />
+                    Download CBOM
+                  </>
+                )}
+              </Button>
             </div>
           </div>
         </CardHeader>
 
         <CardContent className="space-y-5">
+          {cbomError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 stroke-[1.5] shrink-0" />
+                <span>CBOM export failed: {cbomError}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleDownloadCbom()}
+                disabled={isDownloadingCbom}
+                className="h-7 text-xs text-destructive hover:text-destructive"
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           {scan.status === "failed" && scan.error && (
             <div
               role="alert"

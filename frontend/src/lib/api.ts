@@ -292,4 +292,6 @@ export const api = {
     request<RiskSummary>(`/api/v1/scans/${scanId}/risk-summary`),
   getScanRecommendations: (scanId: string) =>
     request<Recommendation[]>(`/api/v1/scans/${scanId}/recommendations`),
+  getScanCbom: (scanId: string) =>
+    request<Record<string, unknown>>(`/api/v1/scans/${scanId}/cbom`),
 }

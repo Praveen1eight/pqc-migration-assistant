@@ -8,13 +8,17 @@ Tests for CycloneDX 1.6 Cryptography Bill of Materials (CBOM) generator and endp
 from __future__ import annotations
 
 import io
-from uuid import uuid4
+import json
 import zipfile
+from pathlib import Path
+from uuid import uuid4
 
+import jsonschema
 import pytest
-from starlette.testclient import TestClient
-
 from app.scanner.cbom import generate_cbom
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT7
+from starlette.testclient import TestClient
 
 
 def create_in_memory_zip(entries: dict[str, str | bytes]) -> bytes:
@@ -378,3 +382,174 @@ def test_get_scan_cbom_with_findings_integration(client: TestClient):
     assert len(deps) == 1
     assert deps[0]["ref"] == f"project-{project_id}"
     assert len(deps[0]["dependsOn"]) == findings_count
+
+
+def _build_local_cyclonedx_validator(spec_version: str) -> jsonschema.Draft7Validator:
+    """
+    Load the official CycloneDX JSON schema and its referenced sub-schemas from
+    local test fixtures only (no network access).
+    """
+    if spec_version != "1.6":
+        raise AssertionError(f"Unsupported specVersion for local schema fixture: {spec_version}")
+
+    schema_dir = Path(__file__).resolve().parent / "schemas" / "cyclonedx-1.6"
+    schema_files = ("bom-1.6.schema.json", "jsf-0.82.schema.json", "spdx.schema.json")
+
+    resources: list[tuple[str, Resource]] = []
+    root_schema: dict | None = None
+    for filename in schema_files:
+        data = json.loads((schema_dir / filename).read_text(encoding="utf-8"))
+        resource = DRAFT7.create_resource(data)
+        if "$id" in data:
+            resources.append((data["$id"], resource))
+        resources.append((filename, resource))
+        if filename == "bom-1.6.schema.json":
+            root_schema = data
+
+    assert root_schema is not None
+
+    def _forbid_remote_fetch(uri: str):
+        raise AssertionError(f"Offline test attempted remote schema fetch: {uri}")
+
+    registry = Registry(retrieve=_forbid_remote_fetch).with_resources(resources)
+    return jsonschema.Draft7Validator(
+        root_schema,
+        registry=registry,
+        format_checker=jsonschema.Draft7Validator.FORMAT_CHECKER,
+    )
+
+
+def test_cbom_validates_against_official_schema_with_findings(client: TestClient):
+    """CBOM from a scan with crypto + key-load ('unknown') findings passes official CycloneDX 1.6 schema."""
+    proj_resp = client.post("/api/v1/projects", json={"name": "Schema Validated App"})
+    assert proj_resp.status_code == 201
+    project_id = proj_resp.json()["id"]
+
+    zip_bytes = create_in_memory_zip({
+        "app.py": (
+            "import hashlib\n"
+            "import ssl\n"
+            "from cryptography.hazmat.primitives import serialization\n"
+            "from cryptography.hazmat.primitives.asymmetric import rsa, ec\n"
+            "from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n"
+            "\n"
+            "def crypto_bundle(pem_bytes: bytes):\n"
+            "    h = hashlib.sha256(b'payload').hexdigest()\n"
+            "    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)\n"
+            "    ec_key = ec.generate_private_key(ec.SECP256R1())\n"
+            "    c = Cipher(algorithms.AES(b'0' * 32), modes.GCM(b'0' * 12))\n"
+            "    loaded = serialization.load_pem_private_key(pem_bytes, password=None)\n"
+            "    ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)\n"
+            "    return h, priv, ec_key, c, loaded, ctx\n"
+        ),
+    })
+
+    scan_resp = client.post(
+        f"/api/v1/projects/{project_id}/scans",
+        files={"file": ("app.zip", zip_bytes, "application/zip")},
+    )
+    assert scan_resp.status_code == 201
+    scan_data = scan_resp.json()
+    scan_id = scan_data["id"]
+
+    # Confirm the scan actually includes a key-load finding with unknown algorithm
+    assert any(
+        f["operation"] == "key-load" and f["algorithm"].lower().startswith("unknown")
+        for f in scan_data["findings"]
+    )
+
+    cbom = client.get(f"/api/v1/scans/{scan_id}/cbom").json()
+    validator = _build_local_cyclonedx_validator(cbom["specVersion"])
+    validator.validate(cbom)
+
+    # Also test a literal algorithm="unknown" key-load finding via generate_cbom
+    direct_cbom = generate_cbom(
+        project_id=project_id,
+        project_name="Direct KeyLoad",
+        scan_id=scan_id,
+        findings=[
+            {
+                "id": uuid4(),
+                "algorithm": "unknown",
+                "operation": "key-load",
+                "file_path": "loader.py",
+                "line_number": 5,
+                "api_or_library": "serialization.load_pem_private_key",
+                "risk_class": "unknown",
+                "confidence": "potential",
+                "language": "python",
+                "explanation": "Loaded key type depends on external file.",
+                "remediation": "",
+            }
+        ],
+    )
+    validator.validate(direct_cbom)
+
+
+def test_cbom_validates_against_official_schema_empty_scan(client: TestClient):
+    """CBOM from an empty scan (0 findings) passes official CycloneDX 1.6 schema."""
+    proj_resp = client.post("/api/v1/projects", json={"name": "Empty Schema App"})
+    assert proj_resp.status_code == 201
+    project_id = proj_resp.json()["id"]
+
+    zip_bytes = create_in_memory_zip({
+        "plain.py": "def add(a, b):\n    return a + b\n",
+    })
+    scan_resp = client.post(
+        f"/api/v1/projects/{project_id}/scans",
+        files={"file": ("plain.zip", zip_bytes, "application/zip")},
+    )
+    assert scan_resp.status_code == 201
+    scan_id = scan_resp.json()["id"]
+
+    cbom = client.get(f"/api/v1/scans/{scan_id}/cbom").json()
+    assert cbom["components"] == []
+
+    validator = _build_local_cyclonedx_validator(cbom["specVersion"])
+    validator.validate(cbom)
+
+
+def test_cbom_schema_validation_catches_invalid_output():
+    """Official CycloneDX 1.6 schema validator rejects malformed CBOM documents."""
+    cbom = generate_cbom(
+        project_id=str(uuid4()),
+        project_name="Invalid Case",
+        scan_id=str(uuid4()),
+        findings=[
+            {
+                "id": uuid4(),
+                "algorithm": "RSA",
+                "operation": "keygen",
+                "file_path": "app.py",
+                "line_number": 10,
+                "api_or_library": "rsa.generate_private_key",
+                "risk_class": "quantum_vulnerable",
+                "confidence": "confirmed",
+                "language": "python",
+                "explanation": "RSA broken by Shor's algorithm.",
+                "remediation": "Migrate to ML-DSA.",
+            }
+        ],
+    )
+    validator = _build_local_cyclonedx_validator(cbom["specVersion"])
+    # Sanity check baseline passes before mutation
+    validator.validate(cbom)
+
+    # 1. Invalid bomFormat enum
+    bad_format = {**cbom, "bomFormat": "SPDX"}
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(bad_format)
+
+    # 2. Invalid cryptographic primitive enum
+    bad_primitive = json.loads(json.dumps(cbom))
+    bad_primitive["components"][0]["cryptoProperties"]["algorithmProperties"]["primitive"] = (
+        "not-a-real-primitive"
+    )
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(bad_primitive)
+
+    # 3. Missing required component field ('name')
+    missing_name = json.loads(json.dumps(cbom))
+    del missing_name["components"][0]["name"]
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(missing_name)
