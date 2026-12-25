@@ -20,7 +20,7 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 
 ## 3. Current task
 
-> **S8: Recommendations display fix** (PLAYBOOK section 6.2). Then the human reviews the diff and commits.
+> **S9: CBOM download button and schema check** (PLAYBOOK section 6.3). Then the human reviews the diff and commits.
 > (S2, labeling, is human-only and in progress. S3 starts only after the labeling notes exist in results/notes.md.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
@@ -34,9 +34,10 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
 - S1: `scripts/validate_repos.py` updated with `--out`, `warnings.csv`, `project_dirty`/`input_folder`/`scanner_tag` in `run_info.json`, and dirty-tree warning (tests added).
 - S7: Dashboard charts connected to `GET /api/v1/stats` (Recharts, empty states, "No known quantum risk") and dependency findings excluded from stats/charts (tests added).
+- S8: Recommendations page updated to show "Classical replacement: <value>" with "Not a quantum issue; no PQC algorithm applies", "Determine the key type or purpose first" (no NIST badge) for key-load/keygen, and "Hybrid may apply, see reason".
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (25 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (24 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -46,7 +47,6 @@ Validation and scanner
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
-- S8 **MIN** Recommendations display fix (classical replacement, no NIST badge for key-load/keygen) [6.2]
 - S9 CBOM download button and schema check [6.3]
 - S10 Lazy-load routes (bundle is about 870 kB) [6.4]
 - S11 **MIN** Verify NIST section references in `pqc_kb.json` by hand against the PDFs [6.7] (human only)

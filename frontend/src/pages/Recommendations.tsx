@@ -617,7 +617,7 @@ export function RecommendationsPage() {
                                   variant="outline"
                                   className="text-[11px] font-mono border-classical-weak/40 bg-classical-weak/10 text-classical-weak"
                                 >
-                                  Classical: {rec.classical_replacement}
+                                  Classical replacement: {rec.classical_replacement}
                                 </Badge>
                               )}
 
@@ -655,27 +655,32 @@ export function RecommendationsPage() {
                     </CardHeader>
 
                     <CardContent className="pt-4 space-y-3 text-xs">
-                      {/* No NIST standard explanation for keygen and key-load */}
-                      {(isKeygenOrKeyLoad || !rec.fips_standard) &&
-                        (finding?.operation === "key-load" ? (
-                          <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
-                            <span className="font-medium text-foreground">
-                              No NIST standard assigned:
-                            </span>{" "}
-                            the key type must be determined first by inspecting the
-                            loaded key or certificate before selecting a post-quantum
-                            replacement.
+                      {/* Classical replacement notice (not a quantum issue; no PQC algorithm applies) */}
+                      {!isKeygenOrKeyLoad && rec.classical_replacement && (
+                        <div className="rounded-lg border border-classical-weak/40 bg-classical-weak/10 px-3 py-2 space-y-1">
+                          <div className="font-medium text-foreground">
+                            Classical replacement:{" "}
+                            <span className="font-mono text-classical-weak">
+                              {rec.classical_replacement}
+                            </span>
                           </div>
-                        ) : finding?.operation === "keygen" ? (
-                          <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
-                            <span className="font-medium text-foreground">
-                              No NIST standard assigned:
-                            </span>{" "}
-                            the key purpose (signature vs. key establishment) must be
-                            determined first from related cryptographic operations in
-                            the codebase.
-                          </div>
-                        ) : null)}
+                          <p className="text-muted-foreground">
+                            Not a quantum issue; no PQC algorithm applies
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Key type / purpose determination notice for keygen and key-load */}
+                      {isKeygenOrKeyLoad && (
+                        <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
+                          <span className="font-medium text-foreground">
+                            Determine the key type or purpose first
+                          </span>{" "}
+                          {finding?.operation === "key-load"
+                            ? "— inspect the loaded key or certificate to determine its algorithm before selecting a post-quantum replacement."
+                            : "— identify the key generation purpose (signature vs. key establishment) from related cryptographic operations in the codebase."}
+                        </div>
+                      )}
 
                       {/* Priority tier reason */}
                       <div className="space-y-1">
