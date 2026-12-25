@@ -14,14 +14,14 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 ## 2. Current state (update after every task)
 
 - Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
-- Tests: 241 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Tests: 243 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S14: CI workflow** (PLAYBOOK section 9.2, next in `docs/PROMPTS.md` order). Then the human reviews the diff and commits.
-> (S2, labeling, and S11, NIST verification, are human-only. S3 starts only after the labeling notes exist in results/notes.md.)
+> **S2: Labeling** (human only, PLAYBOOK section 5.2) — then **S3: Scanner v0.3.0** (PLAYBOOK section 5.6, starts only after `results/notes.md` exists).
+> (Human: review S14 diff, commit, push, and confirm the CI run is green on GitHub Actions.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -37,9 +37,10 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - S8: Recommendations page updated to show "Classical replacement: <value>" with "Not a quantum issue; no PQC algorithm applies", "Determine the key type or purpose first" (no NIST badge) for key-load/keygen, and "Hybrid may apply, see reason".
 - S9: Download CBOM buttons added on Scanner result and Reports pages; offline CycloneDX 1.6 JSON schema validation tests added using `jsonschema` (dev dependency) and local official schema fixtures.
 - S10: Route-level `React.lazy` and `Suspense` with `Skeleton` fallback added for all 11 pages in `App.tsx` (main chunk 879.46 kB -> 353.93 kB).
+- S14: GitHub Actions workflow added at `.github/workflows/ci.yml` (push + pull_request, pinned Python 3.13 pytest and Node 22 npm ci/lint/build, no secrets) with CI workflow/portability tests in `tests/test_ci_workflow.py`.
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (22 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (21 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -54,7 +55,6 @@ Polish current features
 Infrastructure
 - S12 Alembic migrations [6.5]
 - S13 Postgres verification with Docker [6.6] (human installs Docker first)
-- S14 **MIN** CI workflow [9.2]
 
 Migration workflow (Phase 5)
 - S15 Migration plan [8.1]
