@@ -553,3 +553,49 @@ def test_cbom_schema_validation_catches_invalid_output():
     del missing_name["components"][0]["name"]
     with pytest.raises(jsonschema.ValidationError):
         validator.validate(missing_name)
+
+
+def test_cbom_hs256_primitive_is_mac_and_schema_valid():
+    """HS256 (HMAC-SHA256) in sign/verify must export with primitive='mac', not 'signature'."""
+    cbom = generate_cbom(
+        project_id=str(uuid4()),
+        project_name="JWT MAC App",
+        scan_id=str(uuid4()),
+        findings=[
+            {
+                "id": uuid4(),
+                "algorithm": "HS256",
+                "operation": "sign",
+                "file_path": "auth.py",
+                "line_number": 14,
+                "api_or_library": "PyJWT",
+                "risk_class": "no_known_quantum_risk",
+                "confidence": "confirmed",
+                "language": "python",
+                "explanation": "PyJWT HS256 uses HMAC-SHA256 symmetric message authentication.",
+                "remediation": "No migration required; ensure secret key has at least 256 bits of entropy.",
+                "parameters": {"key_size": 256},
+            },
+            {
+                "id": uuid4(),
+                "algorithm": "HS256",
+                "operation": "verify",
+                "file_path": "auth.py",
+                "line_number": 22,
+                "api_or_library": "PyJWT",
+                "risk_class": "no_known_quantum_risk",
+                "confidence": "confirmed",
+                "language": "python",
+                "explanation": "PyJWT HS256 uses HMAC-SHA256 symmetric message authentication.",
+                "remediation": "No migration required; ensure secret key has at least 256 bits of entropy.",
+                "parameters": {"key_size": 256},
+            },
+        ],
+    )
+
+    assert len(cbom["components"]) == 2
+    for comp in cbom["components"]:
+        assert comp["cryptoProperties"]["algorithmProperties"]["primitive"] == "mac"
+
+    validator = _build_local_cyclonedx_validator(cbom["specVersion"])
+    validator.validate(cbom)

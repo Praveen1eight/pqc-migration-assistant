@@ -14,7 +14,7 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 ## 2. Current state (update after every task)
 
 - Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
-- Tests: 255 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Tests: 260 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
@@ -39,6 +39,7 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - S10: Route-level `React.lazy` and `Suspense` with `Skeleton` fallback added for all 11 pages in `App.tsx` (main chunk 879.46 kB -> 353.93 kB).
 - S14: GitHub Actions workflow added at `.github/workflows/ci.yml` (push + pull_request, pinned Python 3.13 pytest and Node 22 npm ci/lint/build, no secrets) with CI workflow/portability tests in `tests/test_ci_workflow.py`.
 - S20: JSON, CSV (formula-guarded), and printable HTML scan reports (`/api/v1/scans/{id}/reports/{json,csv,html}`) with code/dependency separation, HTML escaping, scanner version, known limitations, Reports page buttons, and tests.
+- Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512 Grover preimage explanations and SHAKE256 output-length note, removed SHA-1 note from non-SHA-1 HMAC explanations, exported HS256 to CBOM with primitive `"mac"`, and replaced `"post-quantum safe"` with `"no known practical quantum attack"` (tests added).
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
 ## 5. Remaining steps (20 remaining; the minimum finish line is marked **MIN**)
@@ -92,10 +93,6 @@ Rough estimate (not measured): each step about 30 to 45 minutes of your time inc
 - Postgres and Docker unverified. Dev database is SQLite (`dev.db`, gitignored).
 - Corpus is a hand-picked convenience sample; do not generalise to all Python.
 - Leaked-in-chat dev passwords were never committed; use a fresh random password for Postgres in your own `.env` only.
-- SHA-256 explanation wrongly claims 256-bit quantum preimage resistance (Grover gives about 128). Fix in S3.
-- HMAC SHA-256 explanation mentions SHA-1. Fix in S3.
-- HS256 is exported with primitive "signature"; it should be "mac". Fix in S3.
-- Remediation text says AES-256 is "post-quantum safe"; reword. Fix in S3.
 - ZIPs made with Windows Compress-Archive can be rejected for backslash paths. Document in README (S22).
 
 ## 7. Protocol

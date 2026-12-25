@@ -41,6 +41,9 @@ _OPERATION_TO_CRYPTO_FUNCTIONS: dict[str, list[str]] = {
 def _determine_primitive(operation: str, algorithm: str) -> str | None:
     if operation == "key-load" or algorithm.strip().lower().startswith("unknown"):
         return "unknown"
+    algo_upper = algorithm.upper()
+    if algo_upper in ("HS256", "HS384", "HS512") or "HMAC" in algo_upper:
+        return "mac"
     if operation == "hash":
         return "hash"
     if operation in ("sign", "verify"):
@@ -48,7 +51,6 @@ def _determine_primitive(operation: str, algorithm: str) -> str | None:
     if operation == "key-exchange":
         return "key-agree"
 
-    algo_upper = algorithm.upper()
     if any(k in algo_upper for k in ("AES", "DES", "3DES", "BLOWFISH", "RC2", "ARIA", "CAMELLIA")):
         return "block-cipher"
     if any(k in algo_upper for k in ("CHACHA", "RC4", "SALSA")):

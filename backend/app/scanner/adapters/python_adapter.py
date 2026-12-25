@@ -471,16 +471,19 @@ class PythonASTVisitor(ast.NodeVisitor):
                     if catalog_entry.risk_class == RiskClass.CLASSICAL_WEAK
                     else (catalog_entry.pqc_replacement or "No migration required.")
                 )
+                explanation = (
+                    "hmac.new uses SHA-1 as the HMAC digest. "
+                    "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance."
+                    if catalog_entry.canonical_name == "SHA-1"
+                    else f"hmac.new uses {catalog_entry.canonical_name} as the HMAC digest."
+                )
                 self._emit_finding(
                     node=node,
                     algorithm=catalog_entry.canonical_name,
                     api_or_library="hmac",
                     operation=Operation.HASH,
                     risk_class=catalog_entry.risk_class,
-                    explanation=(
-                        f"hmac.new uses {catalog_entry.canonical_name} as the HMAC digest. "
-                        "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance."
-                    ),
+                    explanation=explanation,
                     remediation=remediation,
                     confidence=Confidence.CONFIRMED,
                     parameters={},
@@ -874,7 +877,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                             algo = "AES-256"
                             risk = RiskClass.NO_KNOWN_QUANTUM_RISK
                             explanation = "AES-256 provides 128 bits of security under Grover's algorithm with no known quantum vulnerability."
-                            remediation = "No migration required; AES-256 is post-quantum safe."
+                            remediation = "No migration required; AES-256 has no known practical quantum attack."
                         else:
                             key_size = None
                             algo = "AES"
@@ -965,7 +968,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                         explanation = "SHA-1 has practical collision attacks (conventionally weak, not quantum)."
                         remediation = "Replace with SHA-256, SHA-384, or SHA-512."
                     elif catalog_entry.canonical_name == "SHA-256":
-                        explanation = "SHA-256 provides 128 bits of collision resistance and 256 bits of preimage resistance against quantum attacks."
+                        explanation = "SHA-256 provides about 128 bits of quantum preimage resistance under Grover's algorithm (reduced from 256-bit classical preimage strength)."
                         remediation = "No migration required; SHA-256 is post-quantum robust."
                     else:
                         explanation = catalog_entry.rationale

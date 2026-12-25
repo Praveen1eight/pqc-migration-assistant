@@ -227,3 +227,44 @@ def test_expected_findings_ground_truth_alignment():
         assert entry is not None, f"Catalog missing entry for expected algorithm '{algo}'"
         assert entry.risk_class == expected_risk, f"Mismatch for '{algo}': got {entry.risk_class}, expected {expected_risk}"
         assert expected_op in entry.operations, f"Operation '{expected_op}' missing from {entry.canonical_name} operations: {entry.operations}"
+
+
+def test_sha256_catalog_rationale_reflects_grover_preimage_margin():
+    """SHA-256 catalog rationale must not claim 256-bit quantum preimage resistance."""
+    entry = get_catalog_entry("SHA-256")
+    assert entry is not None
+    rationale_lower = entry.rationale.lower()
+    assert "256-bit preimage" not in rationale_lower
+    assert "128" in rationale_lower
+    assert "grover" in rationale_lower
+
+
+def test_sha3_sha384_sha512_and_shake256_catalog_rationales():
+    """
+    Verify hash catalog rationales reflect Grover's ~n/2 quantum preimage bound
+    and SHAKE256 does not state a fixed bit strength without output length.
+    """
+    expected_grover = [
+        ("SHA3-256", "256-bit preimage", "128"),
+        ("SHA-384", "384-bit preimage", "192"),
+        ("SHA3-384", "384-bit preimage", "192"),
+        ("SHA-512", "512-bit preimage", "256"),
+        ("SHA3-512", "512-bit preimage", "256"),
+    ]
+    for algo, forbidden_claim, expected_quantum_bits in expected_grover:
+        entry = get_catalog_entry(algo)
+        assert entry is not None
+        rationale_lower = entry.rationale.lower()
+        assert forbidden_claim not in rationale_lower, f"{algo} overclaims preimage: {entry.rationale}"
+        assert f"{expected_quantum_bits}-bit quantum preimage" in rationale_lower, (
+            f"{algo} missing Grover preimage bound: {entry.rationale}"
+        )
+        assert "grover" in rationale_lower
+
+    shake256 = get_catalog_entry("SHAKE256")
+    assert shake256 is not None
+    shake_lower = shake256.rationale.lower()
+    assert "output length" in shake_lower
+    assert not any(ch.isdigit() for ch in shake256.rationale), (
+        f"SHAKE256 should not state a fixed bit number without output length: {shake256.rationale}"
+    )

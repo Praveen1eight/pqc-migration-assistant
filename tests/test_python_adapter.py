@@ -1005,7 +1005,10 @@ def ops(key, data, salt, dyn_digest):
     for f in hmac_findings:
         assert f.operation == Operation.HASH
         assert f.confidence == Confidence.CONFIRMED
-        assert "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance." in f.explanation
+        if f.algorithm == "SHA-1":
+            assert "SHA-1 in HMAC is not affected by known collision attacks; check current NIST guidance." in f.explanation
+        else:
+            assert "SHA-1" not in f.explanation
 
     kdf_findings = [f for f in findings if f.api_or_library == "hashlib"]
     assert len(kdf_findings) == 3
@@ -1069,6 +1072,86 @@ def test_scanner_version_is_0_3_0():
     from app.scanner.version import SCANNER_VERSION
 
     assert SCANNER_VERSION == "0.3.0"
+
+
+def test_sha256_and_aes256_explanations_and_remediation_wording(tmp_path: Path):
+    """
+    Verify:
+    - SHA-256 explanation reflects ~128-bit quantum preimage resistance under Grover (not 256-bit).
+    - AES-256 remediation uses 'no known practical quantum attack' rather than 'post-quantum safe'.
+    """
+    code = """
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+def encrypt_aes_256(key, iv):
+    digest = hashes.Hash(hashes.SHA256())
+    cipher = Cipher(algorithms.AES(key), modes.GCM(iv))
+    return digest, cipher
+"""
+    test_file = tmp_path / "wording.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    sha_findings = [f for f in findings if f.algorithm == "SHA-256"]
+    aes_findings = [f for f in findings if f.algorithm == "AES-256"]
+    assert len(sha_findings) == 1
+    assert len(aes_findings) == 1
+
+    sha_exp = sha_findings[0].explanation.lower()
+    assert "256 bits of preimage" not in sha_exp
+    assert "128" in sha_exp
+    assert "grover" in sha_exp
+
+    aes_rem = aes_findings[0].remediation.lower()
+    assert "post-quantum safe" not in aes_rem
+    assert "no known practical quantum attack" in aes_rem
+
+
+def test_sha3_sha384_sha512_shake256_explanations_from_adapter(tmp_path: Path):
+    """
+    Verify adapter-emitted explanations for SHA3-256, SHA-384, SHA-512, SHA3-384,
+    SHA3-512, and SHAKE256 reflect Grover's ~n/2 preimage bound and output-length
+    dependence for SHAKE256 without changing detection or risk classes.
+    """
+    code = """
+import hashlib
+from cryptography.hazmat.primitives import hashes
+
+d1 = hashes.Hash(hashes.SHA3_256())
+d2 = hashlib.sha384(b"data")
+d3 = hashlib.sha512(b"data")
+d4 = hashlib.sha3_384(b"data")
+d5 = hashlib.sha3_512(b"data")
+d6 = hashlib.shake_256(b"data")
+"""
+    test_file = tmp_path / "hashes_grover.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    by_algo = {f.algorithm: f for f in findings}
+
+    assert set(by_algo.keys()) == {
+        "SHA3-256",
+        "SHA-384",
+        "SHA-512",
+        "SHA3-384",
+        "SHA3-512",
+        "SHAKE256",
+    }
+    for f in by_algo.values():
+        assert f.risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+
+    assert "128-bit quantum preimage" in by_algo["SHA3-256"].explanation.lower()
+    assert "192-bit quantum preimage" in by_algo["SHA-384"].explanation.lower()
+    assert "192-bit quantum preimage" in by_algo["SHA3-384"].explanation.lower()
+    assert "256-bit quantum preimage" in by_algo["SHA-512"].explanation.lower()
+    assert "256-bit quantum preimage" in by_algo["SHA3-512"].explanation.lower()
+    assert "output length" in by_algo["SHAKE256"].explanation.lower()
+    assert not any(ch.isdigit() for ch in by_algo["SHAKE256"].explanation)
 
 
 
