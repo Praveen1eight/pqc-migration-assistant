@@ -14,14 +14,14 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 ## 2. Current state (update after every task)
 
 - Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
-- Tests: 243 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Tests: 255 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
 > **S2: Labeling** (human only, PLAYBOOK section 5.2) — then **S3: Scanner v0.3.0** (PLAYBOOK section 5.6, starts only after `results/notes.md` exists).
-> (Human: review S14 diff, commit, push, and confirm the CI run is green on GitHub Actions.)
+> (Human: review S14 and S20 diffs, commit, push, and verify the Reports page in the browser.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -31,16 +31,17 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - Frontend: Vite + React + TS + Tailwind + shadcn, teal theme, layout, command palette, 11 pages. Built pages: Projects, Scanner (upload + summary), Inventory (filters, evidence), Risk Assessment, Recommendations (last two not yet verified in the browser by the human).
 - Scanner: file walker, language detection, algorithm catalog, Python adapter (hashlib, cryptography, PyCryptodome, ssl, PyJWT), AST padding resolution, RSA verify, key and certificate load detection (unknown, review tier), dependency analysis, safe ZIP extraction with tests, scan service, scan API, stats API, CBOM export.
 - Phase 3: knowledge base (NIST section references UNVERIFIED), recommendation engine, priority tiers, risk summary API.
-- Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
+- Validation tooling: `scripts/validate_repos.py`, `scripts/sample_for_labeling.py`, `scripts/analyze_validation.py`, `scripts/label_helper.py`, corpus of 13 repos in `C:\Users\Prave\scan-corpus`, first run results (scanner 0.2.0).
 - S1: `scripts/validate_repos.py` updated with `--out`, `warnings.csv`, `project_dirty`/`input_folder`/`scanner_tag` in `run_info.json`, and dirty-tree warning (tests added).
 - S7: Dashboard charts connected to `GET /api/v1/stats` (Recharts, empty states, "No known quantum risk") and dependency findings excluded from stats/charts (tests added).
 - S8: Recommendations page updated to show "Classical replacement: <value>" with "Not a quantum issue; no PQC algorithm applies", "Determine the key type or purpose first" (no NIST badge) for key-load/keygen, and "Hybrid may apply, see reason".
 - S9: Download CBOM buttons added on Scanner result and Reports pages; offline CycloneDX 1.6 JSON schema validation tests added using `jsonschema` (dev dependency) and local official schema fixtures.
 - S10: Route-level `React.lazy` and `Suspense` with `Skeleton` fallback added for all 11 pages in `App.tsx` (main chunk 879.46 kB -> 353.93 kB).
 - S14: GitHub Actions workflow added at `.github/workflows/ci.yml` (push + pull_request, pinned Python 3.13 pytest and Node 22 npm ci/lint/build, no secrets) with CI workflow/portability tests in `tests/test_ci_workflow.py`.
+- S20: JSON, CSV (formula-guarded), and printable HTML scan reports (`/api/v1/scans/{id}/reports/{json,csv,html}`) with code/dependency separation, HTML escaping, scanner version, known limitations, Reports page buttons, and tests.
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (21 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (20 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
@@ -64,7 +65,6 @@ Migration workflow (Phase 5)
 - S19 Sandbox implementation [8.5]
 
 Reports and release (Phase 6)
-- S20 **MIN** Reports: JSON, CSV, printable HTML [9.1]
 - S21 End-to-end test [9.3]
 - S22 **MIN** Docs, README with measured results, license, public-readiness checks [9.5, 9.6]
 
