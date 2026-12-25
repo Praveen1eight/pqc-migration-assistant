@@ -21,6 +21,7 @@ from uuid import UUID
 import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -31,6 +32,7 @@ from app.models.recommendation import Recommendation
 from app.models.risk_summary import RiskSummary
 from app.models.scan import Scan
 from app.recommend import generate_recommendations, generate_risk_summary
+from app.reports import build_scan_report, render_report_csv, render_report_html
 from app.scanner.cbom import generate_cbom
 from app.scanner.service import SCANNER_VERSION, scan_project_archive
 
@@ -210,6 +212,26 @@ async def get_scan(
     return Scan.model_validate(scan)
 
 
+async def _load_scan_for_report(
+    scan_id: UUID,
+    db: AsyncSession,
+    *,
+    include_project: bool = True,
+) -> ScanTable:
+    options = [selectinload(ScanTable.findings)]
+    if include_project:
+        options.append(selectinload(ScanTable.project))
+    stmt = select(ScanTable).options(*options).where(ScanTable.id == scan_id)
+    res = await db.execute(stmt)
+    scan = res.scalar_one_or_none()
+    if scan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan {scan_id} not found",
+        )
+    return scan
+
+
 @router.get(
     "/scans/{scan_id}/cbom",
     response_model=dict[str, Any],
@@ -223,23 +245,7 @@ async def get_scan_cbom(
     for a completed scan, containing cryptographic-asset components with
     code evidence occurrences.
     """
-    stmt = (
-        select(ScanTable)
-        .options(
-            selectinload(ScanTable.findings),
-            selectinload(ScanTable.project),
-        )
-        .where(ScanTable.id == scan_id)
-    )
-    res = await db.execute(stmt)
-    scan = res.scalar_one_or_none()
-
-    if scan is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scan {scan_id} not found",
-        )
-
+    scan = await _load_scan_for_report(scan_id, db, include_project=True)
     project_name = scan.project.name if scan.project else "unknown-project"
     return generate_cbom(
         project_id=str(scan.project_id),
@@ -248,6 +254,54 @@ async def get_scan_cbom(
         scanner_version=scan.scanner_version or SCANNER_VERSION,
         findings=scan.findings,
     )
+
+
+@router.get("/scans/{scan_id}/reports/json")
+async def get_scan_report_json(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> JSONResponse:
+    """Export a scan report as structured JSON."""
+    scan = await _load_scan_for_report(scan_id, db, include_project=True)
+    report = build_scan_report(scan, SCANNER_VERSION)
+    short_id = str(scan.id)[:8]
+    return JSONResponse(
+        content=report,
+        headers={
+            "Content-Disposition": f'attachment; filename="report-{short_id}.json"',
+        },
+    )
+
+
+@router.get("/scans/{scan_id}/reports/csv")
+async def get_scan_report_csv(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export a scan report as formula-injection-guarded CSV."""
+    scan = await _load_scan_for_report(scan_id, db, include_project=True)
+    report = build_scan_report(scan, SCANNER_VERSION)
+    csv_body = render_report_csv(report)
+    short_id = str(scan.id)[:8]
+    return Response(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="report-{short_id}.csv"',
+        },
+    )
+
+
+@router.get("/scans/{scan_id}/reports/html", response_class=HTMLResponse)
+async def get_scan_report_html(
+    scan_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> HTMLResponse:
+    """Export a scan report as printable HTML (browser print-to-PDF compatible)."""
+    scan = await _load_scan_for_report(scan_id, db, include_project=True)
+    report = build_scan_report(scan, SCANNER_VERSION)
+    html_body = render_report_html(report)
+    return HTMLResponse(content=html_body)
 
 
 @router.get(

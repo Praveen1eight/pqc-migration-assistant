@@ -3,10 +3,13 @@ import { Link, useSearchParams } from "react-router-dom"
 import {
   AlertTriangle,
   Download,
+  ExternalLink,
   FileJson,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
   Loader2,
+  Printer,
   RefreshCw,
   ScanSearch,
 } from "lucide-react"
@@ -26,6 +29,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/ui/use-toast"
 import { api, type Project, type Scan } from "@/lib/api"
 import { downloadScanCbom } from "@/lib/cbom"
+import {
+  downloadScanReport,
+  openPrintableHtmlReport,
+  type ReportFormat,
+} from "@/lib/reports"
 import { cn } from "@/lib/utils"
 
 export function ReportsPage() {
@@ -44,6 +52,8 @@ export function ReportsPage() {
   const [error, setError] = useState<string | null>(null)
   const [downloadingCbom, setDownloadingCbom] = useState(false)
   const [cbomError, setCbomError] = useState<string | null>(null)
+  const [downloadingReport, setDownloadingReport] = useState<ReportFormat | null>(null)
+  const [reportError, setReportError] = useState<string | null>(null)
 
   const loadProjectsAndDefaultScan = useCallback(async () => {
     setProjectsLoading(true)
@@ -97,6 +107,7 @@ export function ReportsPage() {
     setScansLoading(true)
     setError(null)
     setCbomError(null)
+    setReportError(null)
     try {
       const list = await api.getProjectScans(projectId)
       setScans(list)
@@ -124,6 +135,7 @@ export function ReportsPage() {
     setSelectedProjectId(projectId)
     setSelectedScanId("")
     setCbomError(null)
+    setReportError(null)
     const next = new URLSearchParams()
     if (projectId) next.set("project", projectId)
     setSearchParams(next, { replace: true })
@@ -132,6 +144,7 @@ export function ReportsPage() {
   const handleScanChange = (scanId: string) => {
     setSelectedScanId(scanId)
     setCbomError(null)
+    setReportError(null)
     const next = new URLSearchParams()
     if (selectedProjectId) next.set("project", selectedProjectId)
     if (scanId) next.set("scan", scanId)
@@ -148,8 +161,47 @@ export function ReportsPage() {
     [scans, selectedScanId]
   )
 
-  const canDownloadCbom =
-    Boolean(selectedScan) && selectedScan?.status === "completed" && !downloadingCbom
+  const findingCounts = useMemo(() => {
+    if (!selectedScan) return { code: 0, dependency: 0 }
+    let code = 0
+    let dependency = 0
+    for (const f of selectedScan.findings) {
+      if (f.operation === "dependency") dependency += 1
+      else code += 1
+    }
+    return { code, dependency }
+  }, [selectedScan])
+
+  const canExport =
+    Boolean(selectedScan) && selectedScan?.status === "completed"
+  const canDownloadCbom = canExport && !downloadingCbom
+  const canDownloadReport = canExport && downloadingReport === null
+
+  const handleDownloadReport = async (format: ReportFormat) => {
+    if (!selectedScan) return
+    setDownloadingReport(format)
+    setReportError(null)
+    try {
+      const result = await downloadScanReport(selectedScan.id, format)
+      toast({
+        title: `${format.toUpperCase()} Report Downloaded`,
+        description: `Saved ${result.filename}.`,
+      })
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : `Failed to download ${format.toUpperCase()} report`
+      setReportError(message)
+      toast({
+        title: "Report Download Failed",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setDownloadingReport(null)
+    }
+  }
 
   const handleDownloadCbom = async () => {
     if (!selectedScan) return
@@ -181,7 +233,7 @@ export function ReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Reports"
-        description="Export CycloneDX 1.6 cryptographic bill of materials (CBOM) JSON for completed scans."
+        description="Export JSON, CSV, printable HTML/PDF reports, and CycloneDX 1.6 CBOM for completed scans."
         action={
           <div className="flex items-center gap-2">
             {selectedProjectId && (
@@ -190,7 +242,7 @@ export function ReportsPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => void loadScansForProject(selectedProjectId)}
-                disabled={isLoading || downloadingCbom}
+                disabled={isLoading || downloadingCbom || downloadingReport !== null}
                 className="h-8 gap-1.5 text-xs"
               >
                 <RefreshCw
@@ -310,6 +362,26 @@ export function ReportsPage() {
         </Card>
       )}
 
+      {reportError && (
+        <Card className="border-destructive/40 bg-destructive/10">
+          <CardContent className="p-4 flex items-center justify-between gap-4 text-xs text-destructive">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 stroke-[1.5]" />
+              <span>Report export failed: {reportError}</span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setReportError(null)}
+              className="h-7 text-xs"
+            >
+              Dismiss
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {cbomError && (
         <Card className="border-destructive/40 bg-destructive/10">
           <CardContent className="p-4 flex items-center justify-between gap-4 text-xs text-destructive">
@@ -347,7 +419,7 @@ export function ReportsPage() {
         <EmptyState
           icon={FolderKanban}
           title="No Projects Available"
-          description="Create a project and upload a source archive on the Scanner page before exporting a CBOM."
+          description="Create a project and upload a source archive on the Scanner page before generating reports or CBOM exports."
           action={
             <Button asChild size="sm">
               <Link to="/scanner">Open Repository Scanner</Link>
@@ -358,7 +430,7 @@ export function ReportsPage() {
         <EmptyState
           icon={FileText}
           title="No Scans Recorded"
-          description="Run a repository scan on this project to generate a CycloneDX CBOM export."
+          description="Run a repository scan on this project to generate JSON, CSV, printable HTML reports, and CBOM exports."
           action={
             <Button asChild size="sm">
               <Link to="/scanner">Run First Scan</Link>
@@ -366,7 +438,148 @@ export function ReportsPage() {
           }
         />
       ) : (
-        <Card>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-primary stroke-[1.5]" />
+                    <CardTitle className="text-base font-semibold">
+                      Scan Assessment Reports
+                    </CardTitle>
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      v{selectedScan.scanner_version}
+                    </Badge>
+                  </div>
+                  <CardDescription className="text-xs">
+                    Download JSON or formula-guarded CSV, or open the printable HTML report
+                    (separate Code and Dependency sections, recommendations, and limitations)
+                    for browser Print-to-PDF.
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="rounded-lg border border-border bg-background/60 p-3">
+                  <div className="text-[11px] text-muted-foreground">Code Findings</div>
+                  <div className="mt-1 text-xs font-mono text-foreground">
+                    {findingCounts.code}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-background/60 p-3">
+                  <div className="text-[11px] text-muted-foreground">Dependency Findings</div>
+                  <div className="mt-1 text-xs font-mono text-foreground">
+                    {findingCounts.dependency}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-background/60 p-3">
+                  <div className="text-[11px] text-muted-foreground">Scan Status</div>
+                  <div className="mt-1 text-xs font-medium text-foreground capitalize">
+                    {selectedScan.status}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-background/60 p-3">
+                  <div className="text-[11px] text-muted-foreground">Archive</div>
+                  <div className="mt-1 text-xs font-mono text-foreground truncate">
+                    {selectedScan.source_path}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => openPrintableHtmlReport(selectedScan.id)}
+                  disabled={!canExport}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <Printer className="h-3.5 w-3.5 stroke-[1.5]" />
+                  Open Printable HTML / PDF
+                  <ExternalLink className="h-3 w-3 stroke-[1.5]" />
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDownloadReport("html")}
+                  disabled={!canDownloadReport}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {downloadingReport === "html" ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+                      Downloading HTML...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3.5 w-3.5 stroke-[1.5]" />
+                      Download HTML
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDownloadReport("json")}
+                  disabled={!canDownloadReport}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {downloadingReport === "json" ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+                      Downloading JSON...
+                    </>
+                  ) : (
+                    <>
+                      <FileJson className="h-3.5 w-3.5 stroke-[1.5]" />
+                      Download JSON
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDownloadReport("csv")}
+                  disabled={!canDownloadReport}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {downloadingReport === "csv" ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+                      Downloading CSV...
+                    </>
+                  ) : (
+                    <>
+                      <FileSpreadsheet className="h-3.5 w-3.5 stroke-[1.5]" />
+                      Download CSV
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {selectedScan.findings.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  This scan recorded 0 findings. Exported reports include empty-state sections,
+                  scanner version, and known limitations.
+                </p>
+              )}
+              {selectedScan.status !== "completed" && (
+                <p className="text-xs text-muted-foreground">
+                  Report exports are available once the selected scan completes.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
           <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="space-y-1">
@@ -443,7 +656,8 @@ export function ReportsPage() {
               </p>
             )}
           </CardContent>
-        </Card>
+          </Card>
+        </div>
       )}
     </div>
   )

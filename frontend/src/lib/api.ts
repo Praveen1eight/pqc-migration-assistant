@@ -173,6 +173,21 @@ class ApiError extends Error {
   }
 }
 
+async function extractErrorDetail(response: Response): Promise<string> {
+  const errorText = await response.text()
+  let errorDetail = `Request failed with status ${response.status}`
+  try {
+    const parsed = JSON.parse(errorText)
+    if (parsed.detail) {
+      errorDetail =
+        typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail)
+    }
+  } catch {
+    if (errorText) errorDetail = errorText
+  }
+  return errorDetail
+}
+
 async function requestWithHeaders<T>(
   endpoint: string,
   options?: RequestInit
@@ -188,17 +203,7 @@ async function requestWithHeaders<T>(
   })
 
   if (!response.ok) {
-    const errorText = await response.text()
-    let errorDetail = `Request failed with status ${response.status}`
-    try {
-      const parsed = JSON.parse(errorText)
-      if (parsed.detail) {
-        errorDetail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail)
-      }
-    } catch {
-      if (errorText) errorDetail = errorText
-    }
-    throw new ApiError(errorDetail, response.status)
+    throw new ApiError(await extractErrorDetail(response), response.status)
   }
 
   const data = await response.json()
@@ -221,17 +226,7 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   })
 
   if (!response.ok) {
-    const errorText = await response.text()
-    let errorDetail = `Request failed with status ${response.status}`
-    try {
-      const parsed = JSON.parse(errorText)
-      if (parsed.detail) {
-        errorDetail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail)
-      }
-    } catch {
-      if (errorText) errorDetail = errorText
-    }
-    throw new ApiError(errorDetail, response.status)
+    throw new ApiError(await extractErrorDetail(response), response.status)
   }
 
   if (response.status === 204) {
@@ -239,6 +234,14 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   }
 
   return response.json()
+}
+
+async function requestText(endpoint: string, options?: RequestInit): Promise<string> {
+  const response = await fetch(endpoint, options)
+  if (!response.ok) {
+    throw new ApiError(await extractErrorDetail(response), response.status)
+  }
+  return response.text()
 }
 
 export const api = {
@@ -294,4 +297,12 @@ export const api = {
     request<Recommendation[]>(`/api/v1/scans/${scanId}/recommendations`),
   getScanCbom: (scanId: string) =>
     request<Record<string, unknown>>(`/api/v1/scans/${scanId}/cbom`),
+  getScanReportJson: (scanId: string) =>
+    requestText(`/api/v1/scans/${scanId}/reports/json`),
+  getScanReportCsv: (scanId: string) =>
+    requestText(`/api/v1/scans/${scanId}/reports/csv`),
+  getScanReportHtml: (scanId: string) =>
+    requestText(`/api/v1/scans/${scanId}/reports/html`),
+  getScanReportHtmlUrl: (scanId: string) =>
+    `/api/v1/scans/${scanId}/reports/html`,
 }
