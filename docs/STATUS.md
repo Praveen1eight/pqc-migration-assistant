@@ -39,7 +39,7 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - S10: Route-level `React.lazy` and `Suspense` with `Skeleton` fallback added for all 11 pages in `App.tsx` (main chunk 879.46 kB -> 353.93 kB).
 - S14: GitHub Actions workflow added at `.github/workflows/ci.yml` (push + pull_request, pinned Python 3.13 pytest and Node 22 npm ci/lint/build, no secrets) with CI workflow/portability tests in `tests/test_ci_workflow.py`.
 - S20: JSON, CSV (formula-guarded), and printable HTML scan reports (`/api/v1/scans/{id}/reports/{json,csv,html}`) with code/dependency separation, HTML escaping, scanner version, known limitations, Reports page buttons, and tests.
-- Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512 Grover preimage explanations and SHAKE256 output-length note, removed SHA-1 note from non-SHA-1 HMAC explanations, exported HS256 to CBOM with primitive `"mac"`, and replaced `"post-quantum safe"` with `"no known practical quantum attack"` (tests added).
+- Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512/SHAKE128/SHAKE256/ChaCha20/AES Grover wording, per-family `no_known_quantum_risk` recommendations in `engine.py`, `priority.py` and UI/doc verdict wording, non-SHA-1 HMAC note, HS256 CBOM `"mac"` primitive, and property-based tests.
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
 ## 5. Remaining steps (20 remaining; the minimum finish line is marked **MIN**)
@@ -94,6 +94,7 @@ Rough estimate (not measured): each step about 30 to 45 minutes of your time inc
 - Corpus is a hand-picked convenience sample; do not generalise to all Python.
 - Leaked-in-chat dev passwords were never committed; use a fresh random password for Postgres in your own `.env` only.
 - ZIPs made with Windows Compress-Archive can be rejected for backslash paths. Document in README (S22).
+- `SHAKE128` is currently `no_known_quantum_risk` in `catalog.py`, which is inconsistent with `AES-128` being `quantum_reduced_margin` (both have ~128-bit classical strength halved by Grover depending on SHAKE128 output length); left unchanged pending S3.
 
 ## 7. Protocol
 

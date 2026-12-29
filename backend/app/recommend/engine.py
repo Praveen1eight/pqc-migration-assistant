@@ -34,6 +34,41 @@ def _extract_val(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default)
 
 
+def _no_known_quantum_risk_rationale(
+    algorithm: str, operation: str, api_or_library: str
+) -> str:
+    """Build neutral per-family rationale for no_known_quantum_risk findings."""
+    algo_upper = algorithm.upper()
+    op_lower = operation.lower()
+    api_lower = api_or_library.lower()
+    ending = (
+        "No algorithm migration required. "
+        "No known practical quantum attack at these parameters; this is not a guarantee."
+    )
+
+    if algo_upper in ("HS256", "HS384", "HS512") or "HMAC" in algo_upper or "hmac" in api_lower:
+        return (
+            f"{algorithm} is a symmetric message authentication code (MAC) whose strength relies on "
+            "key length and hash PRF properties rather than integer factorization or discrete "
+            f"logarithms; Grover's algorithm roughly halves key-search strength. {ending}"
+        )
+
+    if op_lower == "hash" or any(
+        prefix in algo_upper for prefix in ("SHA", "SHA3", "SHAKE", "BLAKE")
+    ):
+        return (
+            f"{algorithm} is a cryptographic hash function or XOF not broken by Shor's algorithm; "
+            "Grover's algorithm roughly halves preimage search strength relative to classical "
+            f"output and capacity bounds. {ending}"
+        )
+
+    return (
+        f"{algorithm} is a symmetric cipher not broken by Shor's algorithm; "
+        "Grover's algorithm roughly halves exhaustive key-search strength relative to classical "
+        f"key size. {ending}"
+    )
+
+
 def recommend_for_finding(finding: Any) -> Recommendation:
     """
     Generate a deterministic migration recommendation for a single finding.
@@ -195,20 +230,17 @@ def recommend_for_finding(finding: Any) -> Recommendation:
         )
 
     # -------------------------------------------------------------------------
-    # 3. No Known Quantum Risk (AES-256, ChaCha20, SHA-256 preimage, HS256)
+    # 3. No Known Quantum Risk (per-family: symmetric cipher, hash, MAC)
     # -------------------------------------------------------------------------
     if risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK or risk_class == "no_known_quantum_risk":
+        api_or_library = str(_extract_val(finding, "api_or_library", "")).strip()
         return _build_rec(
             pqc_algorithm=None,
             fips_standard=None,
             conservative_algorithm=None,
             conservative_fips=None,
             classical_replacement=None,
-            rationale=(
-                f"{algorithm} provides adequate quantum resistance margin under currently known quantum cryptanalysis "
-                "(256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; "
-                "SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
-            ),
+            rationale=_no_known_quantum_risk_rationale(algorithm, operation, api_or_library),
             hybrid=False,
             hybrid_reason="",
             candidate_libraries=[],

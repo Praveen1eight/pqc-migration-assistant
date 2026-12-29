@@ -222,15 +222,16 @@ def test_aes_128_maps_to_aes_256():
 
 
 def test_no_known_quantum_risk_findings():
-    """Verify algorithms with adequate quantum margin require no migration."""
-    adequate_cases = [
-        {"algorithm": "AES-256", "operation": "encrypt", "risk_class": "no_known_quantum_risk"},
-        {"algorithm": "ChaCha20", "operation": "encrypt", "risk_class": "no_known_quantum_risk"},
-        {"algorithm": "SHA-256", "operation": "hash", "risk_class": "no_known_quantum_risk"},
-        {"algorithm": "HS256", "operation": "sign", "risk_class": "no_known_quantum_risk"},
+    """Verify no_known_quantum_risk recommendations use neutral per-family wording and no verdict words."""
+    cases = [
+        ({"algorithm": "AES-256", "operation": "encrypt", "risk_class": "no_known_quantum_risk"}, "symmetric cipher", ("sha-256", "mac")),
+        ({"algorithm": "ChaCha20", "operation": "encrypt", "risk_class": "no_known_quantum_risk"}, "symmetric cipher", ("sha-256", "aes-256")),
+        ({"algorithm": "SHA-384", "operation": "hash", "risk_class": "no_known_quantum_risk"}, "hash", ("sha-256", "aes-256", "256-bit symmetric")),
+        ({"algorithm": "HS256", "operation": "sign", "risk_class": "no_known_quantum_risk"}, "mac", ("sha-256", "256-bit symmetric")),
     ]
 
-    for case in adequate_cases:
+    ending = "No known practical quantum attack at these parameters; this is not a guarantee."
+    for case, expected_family, unrelated_terms in cases:
         rec = recommend_for_finding(case)
         assert rec.pqc_algorithm is None
         assert rec.fips_standard is None
@@ -238,7 +239,19 @@ def test_no_known_quantum_risk_findings():
         assert rec.hybrid is False
         assert rec.candidate_libraries == []
         assert rec.library_verified is False
-        assert "no algorithm migration required" in rec.rationale.lower()
+
+        rationale_lower = rec.rationale.lower()
+        reason_lower = rec.priority_reason.lower()
+        assert "no algorithm migration required" in rationale_lower
+        assert "grover" in rationale_lower
+        assert expected_family in rationale_lower
+        assert rec.rationale.endswith(ending)
+
+        for forbidden in ("sufficient", "adequate", "safe", "secure"):
+            assert forbidden not in rationale_lower
+            assert forbidden not in reason_lower
+        for unrelated in unrelated_terms:
+            assert unrelated not in rationale_lower
 
 
 def test_never_recommend_by_name_similarity():

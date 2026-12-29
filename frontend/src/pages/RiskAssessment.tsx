@@ -537,7 +537,7 @@ export function RiskAssessmentPage() {
             <StatCard
               title="Low"
               value={riskSummary.by_priority.low ?? 0}
-              description="Non-production weak ciphers or adequate margin algorithms"
+              description="Non-production weak ciphers or no known quantum risk"
               icon={Layers}
               loading={summaryLoading}
             />

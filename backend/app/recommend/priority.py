@@ -15,7 +15,7 @@ Tiers:
           high only for long-lived uses like certificates, code signing, or firmware which the scanner
           cannot determine; key generation alone; non-production quantum-vulnerable code; potential
           confidence findings; or production classical weak hash/reduced-margin ciphers).
-- low: Informational / baseline priority (algorithms with adequate quantum margin, or
+- low: Informational / baseline priority (algorithms with no known quantum risk, or
        non-production classical weak/reduced-margin findings).
 - review: Unclassified findings or unknown risk/confidence requiring developer inspection (needs review).
 
@@ -31,7 +31,7 @@ Priority Decision Matrix
 | M4      | quantum_vulnerable     | any                            | potential  | production  | medium | Potential quantum-vulnerable cryptographic usage in production code requiring developer verification.           |
 | M5      | classical_weak         | hash (MD5, SHA-1), or generic  | any        | production  | medium | Conventionally weak hash function in production code susceptible to classical collision attacks.                |
 | M6      | quantum_reduced_margin | encrypt, decrypt, keygen       | any        | production  | medium | Production symmetric key margin reduced to 64 bits by Grover's algorithm; upgrade to AES-256 advised.           |
-| L1      | no_known_quantum_risk  | any                            | any        | any         | low    | Algorithm retains adequate quantum security margin; no migration action required.                                |
+| L1      | no_known_quantum_risk  | any                            | any        | any         | low    | No known quantum risk at current parameters; no migration action required.                                       |
 | L2      | classical_weak         | any                            | any        | test/ex/ven | low    | Conventionally weak cryptography located in non-production code.                                                |
 | L3      | quantum_reduced_margin | any                            | any        | test/ex/ven | low    | Reduced-margin symmetric cipher located in non-production code.                                                 |
 | R1      | unknown                | any                            | any        | any         | review | needs review                                                                                                    |
@@ -92,7 +92,7 @@ def calculate_priority(
     if risk_norm == "no_known_quantum_risk":
         return PriorityResult(
             tier=PriorityTier.LOW,
-            reason="Algorithm retains adequate quantum security margin; no migration action required.",
+            reason="No known quantum risk at current parameters; no migration action required.",
             path_kind=path_kind,
         )
 

@@ -1112,20 +1112,30 @@ def encrypt_aes_256(key, iv):
 
 def test_sha3_sha384_sha512_shake256_explanations_from_adapter(tmp_path: Path):
     """
-    Verify adapter-emitted explanations for SHA3-256, SHA-384, SHA-512, SHA3-384,
-    SHA3-512, and SHAKE256 reflect Grover's ~n/2 preimage bound and output-length
-    dependence for SHAKE256 without changing detection or risk classes.
+    Verify property invariants on adapter-emitted hash and symmetric explanations:
+    - No hash or symmetric explanation claims a quantum collision number.
+    - All direct hash and symmetric cipher findings mention Grover.
+    - SHAKE128 and SHAKE256 contain no fixed bit number and mention output length and capacity.
+    - No explanation or remediation contains 'safe', 'secure', 'sufficient', 'adequate', or 'guarantee'.
     """
     code = """
 import hashlib
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-d1 = hashes.Hash(hashes.SHA3_256())
-d2 = hashlib.sha384(b"data")
-d3 = hashlib.sha512(b"data")
-d4 = hashlib.sha3_384(b"data")
-d5 = hashlib.sha3_512(b"data")
-d6 = hashlib.shake_256(b"data")
+def run_all(key, iv):
+    d0 = hashlib.sha256(b"data")
+    d1 = hashlib.sha3_256(b"data")
+    d2 = hashlib.sha384(b"data")
+    d3 = hashlib.sha512(b"data")
+    d4 = hashlib.sha3_384(b"data")
+    d5 = hashlib.sha3_512(b"data")
+    d6 = hashlib.shake_128(b"data")
+    d7 = hashlib.shake_256(b"data")
+    d8 = hashes.Hash(hashes.SHA3_256())
+    c1 = Cipher(algorithms.AES(key), modes.GCM(iv))
+    c2 = Cipher(algorithms.ChaCha20(key, iv), mode=None)
+    return d0, d1, d2, d3, d4, d5, d6, d7, d8, c1, c2
 """
     test_file = tmp_path / "hashes_grover.py"
     test_file.write_text(code, encoding="utf-8")
@@ -1134,24 +1144,37 @@ d6 = hashlib.shake_256(b"data")
     findings = adapter.extract_crypto_operations(test_file)
     by_algo = {f.algorithm: f for f in findings}
 
-    assert set(by_algo.keys()) == {
+    expected_algos = {
+        "SHA-256",
         "SHA3-256",
         "SHA-384",
         "SHA-512",
         "SHA3-384",
         "SHA3-512",
+        "SHAKE128",
         "SHAKE256",
+        "AES",
+        "ChaCha20",
     }
-    for f in by_algo.values():
-        assert f.risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+    assert set(by_algo.keys()) == expected_algos
 
-    assert "128-bit quantum preimage" in by_algo["SHA3-256"].explanation.lower()
-    assert "192-bit quantum preimage" in by_algo["SHA-384"].explanation.lower()
-    assert "192-bit quantum preimage" in by_algo["SHA3-384"].explanation.lower()
-    assert "256-bit quantum preimage" in by_algo["SHA-512"].explanation.lower()
-    assert "256-bit quantum preimage" in by_algo["SHA3-512"].explanation.lower()
-    assert "output length" in by_algo["SHAKE256"].explanation.lower()
-    assert not any(ch.isdigit() for ch in by_algo["SHAKE256"].explanation)
+    for algo, f in by_algo.items():
+        assert f.risk_class == (RiskClass.QUANTUM_REDUCED_MARGIN if algo == "AES" else RiskClass.NO_KNOWN_QUANTUM_RISK), algo
+        exp_lower = f.explanation.lower()
+        rem_lower = f.remediation.lower()
+        assert "grover" in exp_lower, f"{algo} explanation must mention Grover: {f.explanation}"
+        assert "collision" not in exp_lower, (
+            f"{algo} explanation must not claim a collision number: {f.explanation}"
+        )
+        for bad in ("safe", "secure", "sufficient", "adequate", "guarantee"):
+            assert bad not in exp_lower, f"Forbidden word '{bad}' in {algo} explanation: {f.explanation}"
+            assert bad not in rem_lower, f"Forbidden word '{bad}' in {algo} remediation: {f.remediation}"
+
+    for shake in ("SHAKE128", "SHAKE256"):
+        assert by_algo[shake].risk_class == RiskClass.NO_KNOWN_QUANTUM_RISK
+        assert "output length" in by_algo[shake].explanation.lower()
+        assert "capacity" in by_algo[shake].explanation.lower()
+        assert not any(ch.isdigit() for ch in by_algo[shake].explanation)
 
 
 

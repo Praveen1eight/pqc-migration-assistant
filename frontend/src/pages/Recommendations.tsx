@@ -518,7 +518,7 @@ export function RecommendationsPage() {
             <StatCard
               title="No NIST Standard"
               value={summaryCounts.unassigned}
-              description="Classical fixes, adequate margin, keygen, or key-load"
+              description="Classical fixes, no known quantum risk, keygen, or key-load"
               icon={ScanSearch}
               loading={recsLoading}
             />

@@ -57,7 +57,7 @@
 ---
 
 ### Slide 4: System Architecture & Workflow
-#### Decoupled, Extensible, and Secure
+#### Decoupled, Extensible, and Isolated
 
 - **Decoupled Architecture**:
   - **Frontend**: React + TypeScript + Tailwind CSS + shadcn/ui (dark-first security dashboard).
@@ -100,7 +100,7 @@
    - **Quantum-Vulnerable**: RSA, DH, ECDH, ECDSA, Ed25519 (broken by Shor's algorithm).
    - **Conventionally Weak**: MD5, SHA-1, 3DES, DES (broken classically, not quantum-specific).
    - **Quantum Reduced Margin**: AES-128 (Grover's algorithm halves brute-force security to 64 bits).
-   - **No Known Quantum Risk**: AES-256, SHA-256, SHA-384, SHA-512 (sufficient quantum resistance).
+   - **No Known Quantum Risk**: AES-256, SHA-256, SHA-384, SHA-512 (no known practical quantum attack at these parameters; Grover roughly halves key-search/preimage strength).
 4. **No False Confidence**:
    - The words *"safe"* and *"secure"* are strictly forbidden across UI, code, and documentation.
 5. **AI Role Boundaries**:

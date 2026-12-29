@@ -300,14 +300,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "AES-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "AES-256 is a symmetric cipher not broken by Shor's algorithm; Grover's algorithm roughly halves exhaustive key-search strength relative to classical key size. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 14,
@@ -322,14 +322,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "ChaCha20 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "ChaCha20 is a symmetric cipher not broken by Shor's algorithm; Grover's algorithm roughly halves exhaustive key-search strength relative to classical key size. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 15,
@@ -392,14 +392,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 18,
@@ -462,14 +462,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 21,
@@ -484,14 +484,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA3-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA3-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 22,
@@ -746,14 +746,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "HS256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "HS256 is a symmetric message authentication code (MAC) whose strength relies on key length and hash PRF properties rather than integer factorization or discrete logarithms; Grover's algorithm roughly halves key-search strength. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 33,
@@ -768,14 +768,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 34,
@@ -838,14 +838,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 37,
@@ -884,14 +884,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-512 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-512 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 39,
@@ -930,14 +930,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a symmetric message authentication code (MAC) whose strength relies on key length and hash PRF properties rather than integer factorization or discrete logarithms; Grover's algorithm roughly halves key-search strength. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 41,
@@ -952,14 +952,14 @@
     "conservative_fips": null,
     "classical_replacement": null,
     "priority": "low",
-    "priority_reason": "Algorithm retains adequate quantum security margin; no migration action required.",
+    "priority_reason": "No known quantum risk at current parameters; no migration action required.",
     "path_kind": "production",
     "hybrid": false,
     "hybrid_reason": "",
     "candidate_libraries": [],
     "candidate_libraries_notice": "candidate, unverified; check maturity and licensing before use",
     "library_verified": false,
-    "rationale": "SHA-256 provides adequate quantum resistance margin under currently known quantum cryptanalysis (256-bit symmetric keys retain 128-bit post-quantum margin under Grover's algorithm; SHA-256 retains sufficient preimage and collision resistance). No algorithm migration required."
+    "rationale": "SHA-256 is a cryptographic hash function or XOF not broken by Shor's algorithm; Grover's algorithm roughly halves preimage search strength relative to classical output and capacity bounds. No algorithm migration required. No known practical quantum attack at these parameters; this is not a guarantee."
   },
   {
     "finding_index": 42,

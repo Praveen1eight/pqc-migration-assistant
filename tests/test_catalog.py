@@ -241,30 +241,47 @@ def test_sha256_catalog_rationale_reflects_grover_preimage_margin():
 
 def test_sha3_sha384_sha512_and_shake256_catalog_rationales():
     """
-    Verify hash catalog rationales reflect Grover's ~n/2 quantum preimage bound
-    and SHAKE256 does not state a fixed bit strength without output length.
+    Verify property invariants on hash and symmetric catalog rationales:
+    - No hash or symmetric entry claims a quantum collision bit number (except SHA-256-COLLISION BHT model).
+    - All NO_KNOWN_QUANTUM_RISK / QUANTUM_REDUCED_MARGIN hash and symmetric entries mention Grover.
+    - SHAKE128 and SHAKE256 contain no fixed bit number and depend on output length and capacity.
+    - No rationale or replacement uses verdict words 'safe', 'secure', 'sufficient', 'adequate', or 'guarantee'.
     """
-    expected_grover = [
-        ("SHA3-256", "256-bit preimage", "128"),
-        ("SHA-384", "384-bit preimage", "192"),
-        ("SHA3-384", "384-bit preimage", "192"),
-        ("SHA-512", "512-bit preimage", "256"),
-        ("SHA3-512", "512-bit preimage", "256"),
+    symmetric_and_hash_names = [
+        "AES-128",
+        "AES-192",
+        "AES",
+        "AES-256",
+        "ChaCha20",
+        "SHA-256",
+        "SHA-384",
+        "SHA-512",
+        "SHA3-256",
+        "SHA3-384",
+        "SHA3-512",
+        "SHAKE128",
+        "SHAKE256",
     ]
-    for algo, forbidden_claim, expected_quantum_bits in expected_grover:
+    forbidden_verdict_words = ("safe", "secure", "sufficient", "adequate", "guarantee")
+
+    for algo in symmetric_and_hash_names:
         entry = get_catalog_entry(algo)
+        assert entry is not None, f"Missing catalog entry for {algo}"
+        rationale_lower = entry.rationale.lower()
+        assert "grover" in rationale_lower, f"{algo} rationale must mention Grover: {entry.rationale}"
+        assert "collision" not in rationale_lower, (
+            f"{algo} rationale must not claim a collision number: {entry.rationale}"
+        )
+        for word in forbidden_verdict_words:
+            assert word not in rationale_lower, f"Forbidden word '{word}' in {algo}: {entry.rationale}"
+
+    for shake_name in ("SHAKE128", "SHAKE256"):
+        entry = get_catalog_entry(shake_name)
         assert entry is not None
         rationale_lower = entry.rationale.lower()
-        assert forbidden_claim not in rationale_lower, f"{algo} overclaims preimage: {entry.rationale}"
-        assert f"{expected_quantum_bits}-bit quantum preimage" in rationale_lower, (
-            f"{algo} missing Grover preimage bound: {entry.rationale}"
+        assert "output length" in rationale_lower, f"{shake_name} must mention output length"
+        assert "capacity" in rationale_lower, f"{shake_name} must mention capacity"
+        assert "grover" in rationale_lower, f"{shake_name} must mention Grover"
+        assert not any(ch.isdigit() for ch in entry.rationale), (
+            f"{shake_name} must not state a fixed bit number: {entry.rationale}"
         )
-        assert "grover" in rationale_lower
-
-    shake256 = get_catalog_entry("SHAKE256")
-    assert shake256 is not None
-    shake_lower = shake256.rationale.lower()
-    assert "output length" in shake_lower
-    assert not any(ch.isdigit() for ch in shake256.rationale), (
-        f"SHAKE256 should not state a fixed bit number without output length: {shake256.rationale}"
-    )

@@ -37,8 +37,8 @@ In compliance with `Agents.md`, classical cryptographic weaknesses and quantum v
 | :--- | :--- | :--- | :--- |
 | `quantum_vulnerable` | RSA, DH, ECDH, ECDSA, ECC, DSA, Ed25519, X25519 | Shor's Algorithm breaks integer factorization and discrete logarithms in polynomial time. | FIPS 203 (ML-KEM) for key exchange; FIPS 204 (ML-DSA) or FIPS 205 (SLH-DSA) for signatures. |
 | `classical_weak` | MD5, SHA-1, 3DES | Collision attacks, small block size (Sweet32); conventional cryptanalysis. | Not a quantum issue: migrate to SHA-256 or AES-256. |
-| `quantum_reduced_margin` | AES-128 | Grover's Algorithm reduces effective brute-force complexity from $2^{128}$ to $2^{64}$. | Recommend AES-256 ($2^{256} \to 2^{128}$ post-quantum security margin). |
-| `no_known_quantum_risk` | AES-256, SHA-256, SHA-384, SHA-512 | Grover search preserves $\ge 128$ bits of effective security; quantum collision resistance remains robust. | Retain as is. |
+| `quantum_reduced_margin` | AES-128 | Grover's Algorithm reduces effective brute-force complexity from $2^{128}$ to $2^{64}$. | Recommend AES-256 (Grover halves key-search strength from $2^{256}$ to $2^{128}$). |
+| `no_known_quantum_risk` | AES-256, SHA-256, SHA-384, SHA-512 | Not broken by Shor's algorithm; Grover roughly halves key-search and preimage strength (no known practical quantum attack at these parameters). | Retain as is (not a guarantee). |
 | `unknown` | Unrecognized custom algorithms / ciphers | Indeterminate cryptographic posture. | Manual security audit. |
 
 > [!CAUTION]

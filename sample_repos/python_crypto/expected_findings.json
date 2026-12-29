@@ -204,8 +204,8 @@
     "risk_class": "no_known_quantum_risk",
     "confidence": "confirmed",
     "evidence": "algorithm = cipher_algos.ChaCha20(key, nonce)",
-    "explanation": "ChaCha20 with 256-bit key provides 128 bits of security against quantum search.",
-    "remediation": "No migration required; 256-bit stream ciphers are post-quantum resilient.",
+    "explanation": "ChaCha20 with 256-bit key provides about 128-bit key-search margin under Grover's algorithm.",
+    "remediation": "No migration required; ChaCha20 with a 256-bit key has no known practical quantum attack.",
     "file_path": "cryptography_symmetric_and_hashes.py",
     "line_number": 21
   },
@@ -250,7 +250,7 @@
     "confidence": "confirmed",
     "evidence": "digest = hashes.Hash(hashes.SHA256())",
     "explanation": "SHA-256 provides about 128 bits of quantum preimage resistance under Grover's algorithm (reduced from 256-bit classical preimage strength).",
-    "remediation": "No migration required; SHA-256 is post-quantum robust.",
+    "remediation": "No migration required; SHA-256 has no known practical quantum attack on preimage resistance.",
     "file_path": "cryptography_symmetric_and_hashes.py",
     "line_number": 41
   },
@@ -294,7 +294,7 @@
     "risk_class": "no_known_quantum_risk",
     "confidence": "confirmed",
     "evidence": "return hashlib.sha256(data).hexdigest()",
-    "explanation": "hashlib.sha256 has no known quantum vulnerabilities.",
+    "explanation": "hashlib.sha256 has no known practical quantum attack on preimage resistance (Grover's algorithm gives about 128-bit quantum preimage strength).",
     "remediation": "No migration required.",
     "file_path": "hashlib_usage.py",
     "line_number": 18
@@ -309,7 +309,7 @@
     "risk_class": "no_known_quantum_risk",
     "confidence": "confirmed",
     "evidence": "return hashlib.sha3_256(data).hexdigest()",
-    "explanation": "hashlib.sha3_256 (Keccak) has no known quantum vulnerabilities.",
+    "explanation": "hashlib.sha3_256 (Keccak) has no known practical quantum attack on preimage resistance (Grover's algorithm gives about 128-bit quantum preimage strength).",
     "remediation": "No migration required.",
     "file_path": "hashlib_usage.py",
     "line_number": 23

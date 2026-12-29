@@ -882,7 +882,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                             key_size = None
                             algo = "AES"
                             risk = RiskClass.QUANTUM_REDUCED_MARGIN
-                            explanation = "Unspecified AES key size requires verification of 256-bit key length to guarantee 128-bit post-quantum margin."
+                            explanation = "Unspecified AES key size requires verification of 256-bit key length; Grover's algorithm roughly halves symmetric key-search strength."
                             remediation = "AES-256"
 
                         self._emit_finding(
@@ -919,8 +919,8 @@ class PythonASTVisitor(ast.NodeVisitor):
                             api_or_library="cryptography",
                             operation=Operation.ENCRYPT,
                             risk_class=RiskClass.NO_KNOWN_QUANTUM_RISK,
-                            explanation="ChaCha20 with 256-bit key provides 128 bits of security against quantum search.",
-                            remediation="No migration required; 256-bit stream ciphers are post-quantum resilient.",
+                            explanation="ChaCha20 with 256-bit key provides about 128-bit key-search margin under Grover's algorithm.",
+                            remediation="No migration required; ChaCha20 with a 256-bit key has no known practical quantum attack.",
                             confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
                             parameters={"key_size": 256},
                         )
@@ -944,8 +944,8 @@ class PythonASTVisitor(ast.NodeVisitor):
                 api_or_library="cryptography",
                 operation=Operation.ENCRYPT,
                 risk_class=RiskClass.NO_KNOWN_QUANTUM_RISK,
-                explanation="ChaCha20 with 256-bit key provides 128 bits of security against quantum search.",
-                remediation="No migration required; 256-bit stream ciphers are post-quantum resilient.",
+                explanation="ChaCha20 with 256-bit key provides about 128-bit key-search margin under Grover's algorithm.",
+                remediation="No migration required; ChaCha20 with a 256-bit key has no known practical quantum attack.",
                 confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
                 parameters={"key_size": 256},
             )
@@ -969,7 +969,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                         remediation = "Replace with SHA-256, SHA-384, or SHA-512."
                     elif catalog_entry.canonical_name == "SHA-256":
                         explanation = "SHA-256 provides about 128 bits of quantum preimage resistance under Grover's algorithm (reduced from 256-bit classical preimage strength)."
-                        remediation = "No migration required; SHA-256 is post-quantum robust."
+                        remediation = "No migration required; SHA-256 has no known practical quantum attack on preimage resistance."
                     else:
                         explanation = catalog_entry.rationale
                         remediation = catalog_entry.pqc_replacement or "No migration required."
@@ -1362,10 +1362,10 @@ class PythonASTVisitor(ast.NodeVisitor):
             explanation = "hashlib.sha1 is classically weak due to demonstrated collision attacks."
             remediation = "Replace with hashlib.sha256 or hashlib.sha3_256."
         elif raw_algo.lower() == "sha256":
-            explanation = "hashlib.sha256 has no known quantum vulnerabilities."
+            explanation = "hashlib.sha256 has no known practical quantum attack on preimage resistance (Grover's algorithm gives about 128-bit quantum preimage strength)."
             remediation = "No migration required."
         elif raw_algo.lower() in ("sha3_256", "sha3-256"):
-            explanation = "hashlib.sha3_256 (Keccak) has no known quantum vulnerabilities."
+            explanation = "hashlib.sha3_256 (Keccak) has no known practical quantum attack on preimage resistance (Grover's algorithm gives about 128-bit quantum preimage strength)."
             remediation = "No migration required."
         else:
             explanation = catalog_entry.rationale

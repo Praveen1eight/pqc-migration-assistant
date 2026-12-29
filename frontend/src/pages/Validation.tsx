@@ -12,7 +12,7 @@ export function ValidationPage() {
       <EmptyState
         icon={CheckCircle2}
         title="No Sandbox Validations Run"
-        description="When code patches are generated, automated test harnesses validate functionality and backward compatibility in a safe container."
+        description="When code patches are generated, automated test harnesses validate functionality and backward compatibility in an isolated container."
       />
     </div>
   )

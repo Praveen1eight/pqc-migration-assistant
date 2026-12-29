@@ -169,7 +169,10 @@ def test_priority_matrix_low_tier():
         algorithm="AES-256",
     )
     assert l1.tier == PriorityTier.LOW
-    assert "adequate quantum security margin" in l1.reason.lower()
+    assert "no known quantum risk" in l1.reason.lower()
+    assert "no migration action required" in l1.reason.lower()
+    for bad in ("adequate", "sufficient", "safe", "secure"):
+        assert bad not in l1.reason.lower()
 
     # L2: Classical weak in test code
     l2 = calculate_priority(
