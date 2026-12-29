@@ -13,14 +13,14 @@ Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findin
 
 ## 2. Current state (update after every task)
 
-- Scanner version string in code: 0.3.0 (`scanner-v0.3.0` tagged at `865713c`). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`, `scanner-v0.3.0`.
-- Tests: 260 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Scanner version string in code: 0.3.1 (untagged S3 working tree on top of `865713c`). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`, `scanner-v0.3.0`.
+- Tests: 267 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
 - Last known commit: 865713c (tagged `scanner-v0.3.0`).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S2: Labeling** (human only, PLAYBOOK section 5.2) — including the 140 added findings in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` — then **S6: Aggregate tables** (PLAYBOOK section 5.8). (S3 full labeling-driven fixes also remain open pending `results/notes.md`.)
+> **S2: Labeling** (human only, PLAYBOOK section 5.2) — including the 140 added findings in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` — then **S4: Review, commit & tag `scanner-v0.3.1`** and **S6: Aggregate tables** (PLAYBOOK section 5.8).
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -40,13 +40,12 @@ Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findin
 - S20: JSON, CSV (formula-guarded), and printable HTML scan reports (`/api/v1/scans/{id}/reports/{json,csv,html}`) with code/dependency separation, HTML escaping, scanner version, known limitations, Reports page buttons, and tests.
 - Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512/SHAKE128/SHAKE256/ChaCha20/AES Grover wording, per-family `no_known_quantum_risk` recommendations in `engine.py`, `priority.py` and UI/doc verdict wording, non-SHA-1 HMAC note, HS256 CBOM `"mac"` primitive, and property-based tests.
 - S5 (rerun & diff): Reran 13-repo corpus with `scanner-v0.3.0` (`865713c`) into `results/v0.3.0/` (514 findings vs 374 in `v0.2.0`; 140 added, 0 removed) and wrote `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` with empty `label` column (labeling pending).
-- Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
+- S3 (Scanner `0.3.1`): Added `dummyserver`/`bench`/`speed` test path rules, dependency `manifest_role` + lock/constraints parsing, risk-summary dep exclusion, tuple/set `hashlib` refs, `.decryptor()`, key-load shadowing check, JWT `alg="none"` explanation + `unknown` engine guard, `TLSv1_2`/`1_3` regex & `ed25519`/`ecdsa` triage fixes, synthetic corpus (42->45), limitations doc, tests.
 
-## 5. Remaining steps (19 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (18 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
 - S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2], plus added rows in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` (human only)
-- S3 **MIN** Scanner v0.3.1 task (path, dependency, key-load, none fixes and labeling fixes from `results/notes.md`) [5.6]
 - S4 **MIN** Human reviews diff, commits, tags `scanner-v0.3.1`
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
@@ -81,19 +80,19 @@ Paper (separate track, human writing): fill `paper.tex` with measured results af
 **Minimum finish line = 13 steps** (S1 to S8, S11, S14, S20, S22, plus S2 labeling time). Full list = 27 steps plus the paper.
 Rough estimate (not measured): each step about 30 to 45 minutes of your time including checks; labeling about 1.5 hours. Minimum about 10 to 12 hours, full about 25 hours, spread over your available days.
 
+- Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
+
 ## 6. Known issues and open items
 
 - NIST section references in `pqc_kb.json` are unverified (S11).
 - `expected_recommendations.json` is a snapshot of engine output, not independent ground truth; read it once by hand.
-- Known false negatives: key passed as parameter to sign(); hmac with non-literal digest; libraries that implement algorithms themselves (python-rsa, python-ecdsa); key type after key-load.
-- Path classification: `dummyserver/`, `speed.py` classed as production; `example` and `vendored` never triggered on the corpus.
-- Risk class is context-blind (SHA-1 inside HMAC is not like SHA-1 for signatures).
-- The 7 findings with algorithm `none` (probably JWT alg none) are unexplained.
+- Known false negatives / unresolved gaps: key passed as parameter to `sign()`; `hmac` with non-literal digest; libraries that implement algorithms themselves (`python-rsa`, `python-ecdsa`); key type after key-load; dual-curve OKP curve selection (`Ed25519`/`Ed448`, `X25519`/`X448`).
+- Path classification: `example` and `vendored` never triggered on the corpus (`dummyserver/`, `bench/`, `speed.py` now classify as `test`).
+- Risk class is context-blind (SHA-1 inside HMAC is not like SHA-1 for signatures; `SHAKE128` stays `no_known_quantum_risk` in `0.3.1`, inconsistent with `AES-128`).
 - Postgres and Docker unverified. Dev database is SQLite (`dev.db`, gitignored).
 - Corpus is a hand-picked convenience sample; do not generalise to all Python.
 - Leaked-in-chat dev passwords were never committed; use a fresh random password for Postgres in your own `.env` only.
 - ZIPs made with Windows Compress-Archive can be rejected for backslash paths. Document in README (S22).
-- `SHAKE128` is currently `no_known_quantum_risk` in `catalog.py`, which is inconsistent with `AES-128` being `quantum_reduced_margin` (both have ~128-bit classical strength halved by Grover depending on SHAKE128 output length); left unchanged pending S3.
 
 ## 7. Protocol
 

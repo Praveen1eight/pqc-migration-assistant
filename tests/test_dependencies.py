@@ -233,3 +233,43 @@ setup(
     assert findings[0].operation == Operation.DEPENDENCY
     assert findings[0].confidence == Confidence.POTENTIAL
     assert findings[0].risk_class == RiskClass.UNKNOWN
+
+
+def test_dependency_manifest_role_classification_and_explanations(tmp_path: Path):
+    """Verify dependency findings record runtime, dev, build, or pinned/lock manifest role."""
+    from app.scanner.dependencies import classify_manifest_role
+
+    assert classify_manifest_role("requirements.txt") == "runtime"
+    assert classify_manifest_role("pyproject.toml") == "runtime"
+    assert classify_manifest_role("requirements-dev.txt") == "dev"
+    assert classify_manifest_role("dev/requirements.txt") == "dev"
+    assert classify_manifest_role("tests/requirements.txt") == "dev"
+    assert classify_manifest_role("build-requirements.txt") == "build"
+    assert classify_manifest_role("install/requirements.txt") == "build"
+    assert classify_manifest_role("requirements.lock") == "pinned/lock"
+    assert classify_manifest_role("constraints.txt") == "pinned/lock"
+
+    (tmp_path / "requirements.txt").write_text("cryptography>=43.0.0\n", encoding="utf-8")
+    (tmp_path / "requirements-dev.txt").write_text("pyjwt>=2.8.0\n", encoding="utf-8")
+    (tmp_path / "build-requirements.txt").write_text("pynacl>=1.5.0\n", encoding="utf-8")
+    (tmp_path / "constraints.txt").write_text("rsa==4.9\n", encoding="utf-8")
+    (tmp_path / "install").mkdir()
+    (tmp_path / "install" / "requirements.txt").write_text("ecdsa>=0.18.0\n", encoding="utf-8")
+
+    findings, warnings = analyze_python_dependencies(tmp_path)
+    assert len(warnings) == 0
+    by_file = {f.file_path: f for f in findings}
+    assert by_file["requirements.txt"].parameters["manifest_role"] == "runtime"
+    assert "runtime" in by_file["requirements.txt"].explanation.lower()
+
+    assert by_file["requirements-dev.txt"].parameters["manifest_role"] == "dev"
+    assert "dev" in by_file["requirements-dev.txt"].explanation.lower()
+
+    assert by_file["build-requirements.txt"].parameters["manifest_role"] == "build"
+    assert "build" in by_file["build-requirements.txt"].explanation.lower()
+
+    assert by_file["install/requirements.txt"].parameters["manifest_role"] == "build"
+    assert "build" in by_file["install/requirements.txt"].explanation.lower()
+
+    assert by_file["constraints.txt"].parameters["manifest_role"] == "pinned/lock"
+    assert "pinned/lock" in by_file["constraints.txt"].explanation.lower()

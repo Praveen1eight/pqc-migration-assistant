@@ -93,7 +93,7 @@ def test_json_report_separates_code_and_dependency_findings(client: TestClient) 
     assert resp.status_code == 200
     data = resp.json()
 
-    assert data["scan"]["scanner_version"] == "0.3.0"
+    assert data["scan"]["scanner_version"] == "0.3.1"
     assert len(data["code_findings"]) >= 2
     assert len(data["dependency_findings"]) >= 1
     assert data["summary"]["code_findings_count"] == len(data["code_findings"])
@@ -163,7 +163,7 @@ def test_csv_report_empty_and_populated_with_formula_injection_guard(
     assert "'+plus.py" in file_paths
 
     for row in rows:
-        assert row["scanner_version"] == "0.3.0"
+        assert row["scanner_version"] == "0.3.1"
         assert row["known_limitations"]
         # Formula-starting fields must be neutralized with leading single quote
         assert row["project_name"].startswith("'")
@@ -217,7 +217,7 @@ def test_html_report_sections_print_css_and_xss_escaping(client: TestClient) -> 
     assert "Dependency Findings" in html_body
     assert "Recommendations" in html_body
     assert "Known Limitations" in html_body
-    assert "0.3.0" in html_body
+    assert "0.3.1" in html_body
 
     # Escaped scanned content must appear escaped, never raw executable tags/handlers
     assert "<script>alert(" not in html_body

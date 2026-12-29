@@ -248,6 +248,50 @@ def recommend_for_finding(finding: Any) -> Recommendation:
         )
 
     # -------------------------------------------------------------------------
+    # 3b. Key and Certificate Loading & Unknown Risk Findings
+    # Must run before operation-based rules so unknown / alg="none" does not
+    # trigger Shor / ML-DSA / ML-KEM recommendations.
+    # -------------------------------------------------------------------------
+    if operation in (Operation.KEY_LOAD, "key-load"):
+        return _build_rec(
+            pqc_algorithm=None,
+            fips_standard=None,
+            conservative_algorithm=None,
+            conservative_fips=None,
+            classical_replacement=None,
+            rationale="Determine the key type first; no post-quantum replacement can be chosen until then.",
+            hybrid=False,
+            hybrid_reason="",
+            candidate_libraries=[],
+            library_verified=False,
+        )
+
+    if risk_class == RiskClass.UNKNOWN or risk_class == "unknown":
+        if algo_upper == "NONE":
+            rationale = (
+                "Unsigned JWT token (alg none) omits cryptographic signatures. "
+                "This is a classical authentication issue rather than a quantum vulnerability; "
+                "confirm whether unsigned tokens are intentionally permitted in this context."
+            )
+        else:
+            rationale = (
+                f"Review cryptographic operation for {algorithm}; risk classification is unknown "
+                "and requires manual verification before selecting any algorithm replacement."
+            )
+        return _build_rec(
+            pqc_algorithm=None,
+            fips_standard=None,
+            conservative_algorithm=None,
+            conservative_fips=None,
+            classical_replacement=None,
+            rationale=rationale,
+            hybrid=False,
+            hybrid_reason="",
+            candidate_libraries=[],
+            library_verified=False,
+        )
+
+    # -------------------------------------------------------------------------
     # 4. Keygen Operation (Point 3)
     # Rule: Do not assign pqc_algorithm or fips_standard to keygen findings.
     # Purpose must be determined from related findings in the same file.
@@ -360,24 +404,7 @@ def recommend_for_finding(finding: Any) -> Recommendation:
         )
 
     # -------------------------------------------------------------------------
-    # 8. Key and Certificate Loading (Operation.KEY_LOAD)
-    # -------------------------------------------------------------------------
-    if operation in (Operation.KEY_LOAD, "key-load"):
-        return _build_rec(
-            pqc_algorithm=None,
-            fips_standard=None,
-            conservative_algorithm=None,
-            conservative_fips=None,
-            classical_replacement=None,
-            rationale="Determine the key type first; no post-quantum replacement can be chosen until then.",
-            hybrid=False,
-            hybrid_reason="",
-            candidate_libraries=[],
-            library_verified=False,
-        )
-
-    # -------------------------------------------------------------------------
-    # 9. Fallback
+    # 8. Fallback
     # -------------------------------------------------------------------------
     return _build_rec(
         pqc_algorithm=None,
@@ -413,7 +440,12 @@ def generate_risk_summary(scan: Any) -> RiskSummary:
     project_id = _extract_val(scan, "project_id", uuid4())
     scanned_at = _extract_val(scan, "completed_at", None) or _extract_val(scan, "created_at", None)
 
-    findings = _extract_val(scan, "findings", []) or []
+    all_findings = _extract_val(scan, "findings", []) or []
+    findings = [
+        f
+        for f in all_findings
+        if str(_extract_val(f, "operation", "")).strip().lower() != Operation.DEPENDENCY.value
+    ]
     recommendations = generate_recommendations(findings)
 
     by_risk_class: dict[str, int] = {

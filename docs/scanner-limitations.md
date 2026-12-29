@@ -3,10 +3,10 @@
 ## Overview
 The Python language adapter (`backend/app/scanner/adapters/python_adapter.py`) uses Python's standard library `ast` module for purely static analysis. Scanned code is never imported, loaded, or executed on the host system.
 
-## Golden File Coverage
+## Golden File Coverage (Scanner v0.3.1)
 In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`):
-- **Detected**: 42 / 42 expected findings across all 6 test files (`cryptography_asymmetric.py`, `cryptography_symmetric_and_hashes.py`, `hashlib_refs_and_hmac.py`, `hashlib_usage.py`, `pycryptodome_usage.py`, `ssl_and_jwt.py`).
-- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps, `hashlib._Hash` type annotations, comparison deny-lists, string comparisons, and local `sha1` symbols).
+- **Detected**: 45 / 45 expected findings across all 7 test files (`cryptography_asymmetric.py`, `cryptography_symmetric_and_hashes.py`, `hashlib_refs_and_hmac.py`, `hashlib_usage.py`, `pycryptodome_usage.py`, `ssl_and_jwt.py`, `s3_regression_cases.py`).
+- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps, `hashlib._Hash` type annotations, list/tuple/set membership comparisons, string comparisons, local `sha1` symbols, `TLSVersion.TLSv1_2`/`TLSv1_3`, `SSLContext.load_cert_chain`/`load_verify_locations`, shadowed local loader functions, and generic `candidate.verify` wrappers).
 - **Missed from golden file**: 0 items.
 
 ## Known Technical Limitations
@@ -34,7 +34,7 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 - **Limitation**: Calls matching cryptographic method names (e.g. `RSA.generate(...)`, `Cipher(...)`) without a verifiable top-level import of the respective library (`cryptography`, `Crypto`, `Cryptodome`) are downgraded to `Confidence.POTENTIAL` to avoid false positives from identically named user-defined classes.
 
 ### 7. Custom Crypto Wrappers, Pure-Python Implementations & C-Extensions
-- **Limitation**: Custom or pure-Python cryptographic libraries implementing primitives directly in arithmetic/bit-twiddling (such as `python-rsa` implementing RSA modular exponentiation in pure Python rather than calling `cryptography` or `PyCryptodome`), proprietary wrappers, C-extensions, or foreign function interfaces (`ctypes`, `cffi`) are not identified at the math-primitive level by this adapter.
+- **Limitation**: Custom or pure-Python cryptographic libraries implementing primitives directly in arithmetic/bit-twiddling (such as `python-rsa` or pure-Python `ecdsa` implementing asymmetric operations without calling `cryptography` or `PyCryptodome`), proprietary wrappers, C-extensions, or foreign function interfaces (`ctypes`, `cffi`) are not identified at the math-primitive level by this adapter.
 - **Note**: Dependency manifest analysis still flags recognized package declarations where present, and standard library hash references (`hashlib`) used by such packages are detected.
 
 ### 8. Data Confidentiality Lifetime & Operational Purpose
@@ -48,6 +48,9 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 ### 10. Dynamic `hmac.new` / KDF Digests & HMAC-SHA1 Context
 - **Dynamic digests**: Calls to `hmac.new`, `hashlib.pbkdf2_hmac`, and `hashlib.scrypt` are reported only when the digest parameter (`digestmod` / `hash_name`) is a string literal (e.g., `"sha1"`, `"sha256"`) or a direct `hashlib` reference (`hashlib.sha256` or imported `sha1`). When the digest is passed dynamically via a function parameter or unresolved variable (as commonly occurs in helper wrappers such as HOTP/TOTP or OAuth libraries), no finding is emitted for that call.
 - **HMAC-SHA1 Risk Nuance**: The risk catalog classifies `SHA-1` as `classical_weak` because of collision attacks against SHA-1 in digital signatures and certificates. However, SHA-1 inside HMAC relies on pseudorandom function properties rather than collision resistance and is not broken by known collision attacks; HMAC findings therefore carry an explanatory note directing developers to check current NIST guidance.
+
+### 11. Dual-Curve OKP Wrappers & Shared Curve Dispatch
+- **Limitation**: Helper wrappers that support multiple CFRG curves in the same module or class (for example selecting between `Ed25519` and `Ed448` or between `X25519` and `X448` from a runtime variable) are analyzed without inter-procedural data-flow tracking. Static calls such as generic `verify` on a loaded key parameter remain unresolved, or curve ambiguity falls back to the imported primitive name.
 
 ## Known False Negatives
 

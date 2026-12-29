@@ -30,7 +30,7 @@ from app.recommend import generate_recommendations, recommend_for_finding
 
 
 def test_recommendations_against_synthetic_expected_file():
-    """Verify that the engine deterministically generates the expected recommendations for all 42 synthetic findings."""
+    """Verify that the engine deterministically generates the expected recommendations for all 45 synthetic findings."""
     expected_findings_path = Path("sample_repos/python_crypto/expected_findings.json")
     expected_recs_path = Path("sample_repos/expected_recommendations.json")
 
@@ -43,8 +43,8 @@ def test_recommendations_against_synthetic_expected_file():
     with open(expected_recs_path, encoding="utf-8") as f:
         expected_recs = json.load(f)
 
-    assert len(findings) == 42
-    assert len(expected_recs) == 42
+    assert len(findings) == 45
+    assert len(expected_recs) == 45
 
     # Give deterministic IDs matching expected_recommendations.json
     findings_with_ids = []
@@ -54,7 +54,7 @@ def test_recommendations_against_synthetic_expected_file():
         findings_with_ids.append(item)
 
     generated = generate_recommendations(findings_with_ids)
-    assert len(generated) == 42
+    assert len(generated) == 45
 
     for i, (rec, expected) in enumerate(zip(generated, expected_recs)):
         assert rec.pqc_algorithm == expected["pqc_algorithm"], f"Mismatch at finding {i+1} pqc_algorithm"
@@ -300,3 +300,27 @@ def test_strict_compliance_no_safe_or_secure_labels():
 
     assert "safe" not in content, "Found prohibited term 'safe' in expected_recommendations.json"
     assert "secure" not in content, "Found prohibited term 'secure' in expected_recommendations.json"
+
+
+def test_jwt_none_unknown_recommendation_does_not_recommend_pqc():
+    """Verify JWT 'none' (risk_class='unknown') routes to manual review without PQC signature replacement."""
+    rec = recommend_for_finding(
+        {
+            "algorithm": "none",
+            "operation": "verify",
+            "risk_class": "unknown",
+            "confidence": "confirmed",
+            "api_or_library": "PyJWT",
+            "file_path": "app/jwt_auth.py",
+        }
+    )
+    assert rec.pqc_algorithm is None
+    assert rec.fips_standard is None
+    assert rec.priority == PriorityTier.REVIEW
+    assert rec.priority_reason == "needs review"
+    assert rec.hybrid is False
+    assert rec.candidate_libraries == []
+    assert "ml-dsa" not in rec.rationale.lower()
+    assert "shor" not in rec.rationale.lower()
+    assert "unsigned" in rec.rationale.lower()
+

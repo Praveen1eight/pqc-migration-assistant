@@ -103,11 +103,44 @@ def extract_package_from_specifier(line: str) -> tuple[str, str] | None:
     return None
 
 
+def classify_manifest_role(file_path: str | Path) -> str:
+    """
+    Classify a dependency manifest path into 'runtime', 'dev', 'build', or 'pinned/lock'
+    using file name and folder heuristics:
+    - pinned/lock: *.lock, constraints*
+    - dev: requirements-dev*, *dev*, *test*
+    - build: build-requirements*, *build* in name, install/ folder
+    - runtime: default
+    """
+    path_obj = Path(str(file_path).replace("\\", "/"))
+    parts_lower = [p.lower() for p in path_obj.parts]
+    filename = path_obj.name.lower()
+    dirs = parts_lower[:-1]
+
+    if filename.endswith(".lock") or filename.startswith("constraints"):
+        return "pinned/lock"
+    if (
+        filename.startswith("requirements-dev")
+        or "dev" in filename
+        or "test" in filename
+        or any("dev" in d or "test" in d for d in dirs)
+    ):
+        return "dev"
+    if (
+        filename.startswith("build-requirements")
+        or "build" in filename
+        or "install" in dirs
+    ):
+        return "build"
+    return "runtime"
+
+
 def _format_finding(
     file_path: str,
     line_number: int,
     canonical_pkg: str,
     evidence: str,
+    manifest_role: str = "runtime",
 ) -> FindingBase:
     return FindingBase(
         file_path=file_path,
@@ -118,13 +151,13 @@ def _format_finding(
         operation=Operation.DEPENDENCY,
         risk_class=RiskClass.UNKNOWN,
         explanation=(
-            f"Declares {canonical_pkg}, a cryptographic library. "
+            f"Declares {canonical_pkg} in a {manifest_role} manifest, a cryptographic library. "
             "Presence does not show which algorithms are used; check the code findings."
         ),
         evidence=evidence,
         remediation="Review project source code to determine specific cryptographic algorithms and operations in use.",
         confidence=Confidence.POTENTIAL,
-        parameters={"package": canonical_pkg},
+        parameters={"package": canonical_pkg, "manifest_role": manifest_role},
     )
 
 
@@ -152,10 +185,15 @@ class DependencyAnalyzer:
         # If project_path is a directory, discover manifests
         manifest_files: list[Path] = []
 
-        # 1. requirements*.txt and *requirement*.txt (excluding cache/build dirs)
-        for pattern in ("*requirement*.txt", "requirements*.txt"):
+        # 1. requirements*.txt, *requirement*.txt, constraints*.txt, and *.lock (excluding cache/build dirs)
+        for pattern in (
+            "*requirement*.txt",
+            "requirements*.txt",
+            "constraints*.txt",
+            "*.lock",
+        ):
             for p in self.root.glob(pattern):
-                if p.is_file() and not self._is_ignored(p):
+                if p.is_file() and not self._is_ignored(p) and p not in manifest_files:
                     manifest_files.append(p)
             for p in self.root.rglob(pattern):
                 if p.is_file() and not self._is_ignored(p) and p not in manifest_files:
@@ -193,7 +231,10 @@ class DependencyAnalyzer:
         self._visited_manifests.add(real_path)
 
         filename = file_path.name.lower()
-        if "requirement" in filename and filename.endswith(".txt"):
+        if (
+            ("requirement" in filename or filename.startswith("constraints"))
+            and filename.endswith(".txt")
+        ) or filename.endswith(".lock"):
             self._parse_requirements(file_path)
         elif filename == "pyproject.toml":
             self._parse_pyproject(file_path)
@@ -263,6 +304,7 @@ class DependencyAnalyzer:
                     line_number=line_no,
                     canonical_pkg=canonical_pkg,
                     evidence=evidence_line.strip(),
+                    manifest_role=classify_manifest_role(display_path),
                 )
                 self.findings.append(finding)
 
@@ -344,6 +386,7 @@ class DependencyAnalyzer:
             line_number=line_no,
             canonical_pkg=canonical_pkg,
             evidence=evidence,
+            manifest_role=classify_manifest_role(display_path),
         )
         self.findings.append(finding)
 
@@ -359,6 +402,7 @@ class DependencyAnalyzer:
             line_number=line_no,
             canonical_pkg=canonical_pkg,
             evidence=evidence,
+            manifest_role=classify_manifest_role(display_path),
         )
         self.findings.append(finding)
 
@@ -463,6 +507,7 @@ class DependencyAnalyzer:
                                     line_number=line_no,
                                     canonical_pkg=canonical_pkg,
                                     evidence=evidence,
+                                    manifest_role=classify_manifest_role(display_path),
                                 )
                                 self.outer.findings.append(finding)
                         else:

@@ -67,6 +67,10 @@ def trap_annotations_comparisons_and_local_sha1(
         raise ValueError("Unsupported digest")
     if digest not in [hashlib.md5, hashlib.sha1] and digest is not hashlib.md5:
         pass
+    if digest in (hashlib.sha256, hashlib.sha384):
+        raise ValueError("Tuple comparison trap")
+    if digest not in {hashlib.md5, hashlib.sha1}:
+        pass
 
     # Local name/function called sha1 (not imported from hashlib) must produce 0 findings
     def sha1(val: bytes) -> bytes:
@@ -74,3 +78,31 @@ def trap_annotations_comparisons_and_local_sha1(
 
     local_ref = sha1
     return local_ref(b"noop") if annotated_var else None
+
+
+def trap_s3_tls_keyload_shadowing_and_method_wrappers(ctx, candidate, pem_bytes: bytes, cert_bytes: bytes):
+    import ssl
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    # Modern TLS versions containing 'TLSv1' substring must produce 0 findings
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+
+    # SSLContext file-loading methods must not be flagged as key-load
+    ctx.load_cert_chain("cert.pem", "key.pem")
+    ctx.load_verify_locations("ca.pem")
+
+    # Local functions shadowing cryptography loader names must produce 0 findings
+    def load_pem_private_key(data: bytes, password=None):
+        return data
+
+    def load_pem_x509_certificate(data: bytes):
+        return data
+
+    _ = load_pem_private_key(pem_bytes, password=None)
+    _ = load_pem_x509_certificate(cert_bytes)
+
+    # Generic candidate.verify wrapper with ed25519 imported must produce 0 findings
+    _ = ed25519
+    return candidate.verify(b"sig", b"data")
+

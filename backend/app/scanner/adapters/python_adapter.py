@@ -31,6 +31,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from typing import Any, Final
 
 from app.models.finding import Confidence, FindingBase, Operation, RiskClass, SupportedLanguage
@@ -96,6 +97,74 @@ class PythonASTVisitor(ast.NodeVisitor):
         self.handled_ref_nodes: set[int] = set()
         self._in_compare_depth: int = 0
         self._in_annotation_depth: int = 0
+        self.decrypt_cipher_calls: set[int] = set()
+
+    def collect_decryptor_ciphers(self, tree: ast.AST) -> None:
+        """Identify Cipher(...) calls used strictly with .decryptor() in each scope."""
+        decrypt_calls: set[int] = set()
+
+        def _scan_scope(scope_body: list[ast.stmt]) -> None:
+            latest_cipher: dict[str, int] = {}
+            modes_by_call: dict[int, set[str]] = {}
+
+            class _ScopeScanner(ast.NodeVisitor):
+                def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+                    return
+
+                def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+                    return
+
+                def visit_ClassDef(self, node: ast.ClassDef) -> None:
+                    return
+
+                def visit_Assign(self, node: ast.Assign) -> None:
+                    if isinstance(node.value, ast.Call):
+                        func_name = getattr(node.value.func, "attr", None) or getattr(
+                            node.value.func, "id", ""
+                        )
+                        if func_name == "Cipher":
+                            for t in node.targets:
+                                if isinstance(t, ast.Name):
+                                    latest_cipher[t.id] = id(node.value)
+                                    modes_by_call.setdefault(id(node.value), set())
+                    self.generic_visit(node)
+
+                def visit_Attribute(self, node: ast.Attribute) -> None:
+                    if node.attr == "decryptor" and isinstance(node.value, ast.Call):
+                        func_name = getattr(node.value.func, "attr", None) or getattr(
+                            node.value.func, "id", ""
+                        )
+                        if func_name == "Cipher":
+                            decrypt_calls.add(id(node.value))
+                    self.generic_visit(node)
+
+                def visit_Call(self, node: ast.Call) -> None:
+                    if isinstance(node.func, ast.Attribute) and isinstance(
+                        node.func.value, ast.Name
+                    ):
+                        var_name = node.func.value.id
+                        if var_name in latest_cipher:
+                            if node.func.attr == "decryptor":
+                                modes_by_call[latest_cipher[var_name]].add("decrypt")
+                            elif node.func.attr == "encryptor":
+                                modes_by_call[latest_cipher[var_name]].add("encrypt")
+                    self.generic_visit(node)
+
+            scanner = _ScopeScanner()
+            for stmt in scope_body:
+                scanner.visit(stmt)
+
+            for call_id, modes in modes_by_call.items():
+                if "decrypt" in modes and "encrypt" not in modes:
+                    decrypt_calls.add(call_id)
+
+        if isinstance(tree, ast.Module):
+            _scan_scope(tree.body)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                _scan_scope(node.body)
+
+        self.decrypt_cipher_calls = decrypt_calls
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
@@ -226,14 +295,34 @@ class PythonASTVisitor(ast.NodeVisitor):
                 self._emit_hashlib_ref(elt)
         self.generic_visit(node)
 
+    def visit_Tuple(self, node: ast.Tuple) -> None:
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for elt in node.elts:
+                self._emit_hashlib_ref(elt)
+        self.generic_visit(node)
+
+    def visit_Set(self, node: ast.Set) -> None:
+        if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
+            for elt in node.elts:
+                self._emit_hashlib_ref(elt)
+        self.generic_visit(node)
+
     def visit_Assign(self, node: ast.Assign) -> None:
         # Check targets for ssl configurations: minimum_version and verify_mode
         for target in node.targets:
             if isinstance(target, ast.Attribute):
                 if target.attr == "minimum_version":
                     val_str = self._node_to_string(node.value)
-                    if "TLSv1" in val_str or "SSLv3" in val_str:
-                        algo = "TLSv1_1" if "TLSv1_1" in val_str else ("TLSv1" if "TLSv1" in val_str else "SSLv3")
+                    algo: str | None = None
+                    if re.search(r"\bTLSv1_1\b", val_str):
+                        algo = "TLSv1_1"
+                    elif re.search(r"\bTLSv1(?:_0)?\b", val_str):
+                        algo = "TLSv1"
+                    elif re.search(r"\bSSLv3\b", val_str):
+                        algo = "SSLv3"
+                    elif re.search(r"\bSSLv2\b", val_str):
+                        algo = "SSLv2"
+                    if algo is not None:
                         imported = "ssl" in self.aliases or any("ssl" in v for v in self.aliases.values())
                         self._emit_finding(
                             node=node,
@@ -570,8 +659,15 @@ class PythonASTVisitor(ast.NodeVisitor):
         resolved_func = self._resolve_target(node.func)
 
         # --- 0. Key and Certificate Loading (Operation.KEY_LOAD) ---
+        is_shadowed = (
+            isinstance(node.func, ast.Name) and node.func.id in self.shadowed_names
+        ) or (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in self.shadowed_names
+        )
         func_name = resolved_func.split(".")[-1]
-        if func_name in KEY_LOAD_FUNCTIONS:
+        if not is_shadowed and func_name in KEY_LOAD_FUNCTIONS:
             # Must resolve to cryptography serialization module
             if (
                 "cryptography" in resolved_func
@@ -596,7 +692,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                 )
                 return True
 
-        if func_name in CERT_LOAD_FUNCTIONS:
+        if not is_shadowed and func_name in CERT_LOAD_FUNCTIONS:
             # Must resolve to cryptography x509 module
             if (
                 "cryptography" in resolved_func
@@ -771,7 +867,6 @@ class PythonASTVisitor(ast.NodeVisitor):
             if (
                 var_info.get("type") == "ed25519_key"
                 or "ed25519" in base_var.lower()
-                or (self._is_cryptography_imported("ed25519") and (len(node.args) == 1 if op == Operation.SIGN else len(node.args) == 2))
             ):
                 imported = var_info.get("imported", False) or self._is_cryptography_imported("ed25519")
                 action_text = "signing" if op == Operation.SIGN else "verification"
@@ -857,6 +952,11 @@ class PythonASTVisitor(ast.NodeVisitor):
                 or self._is_cryptography_imported("Cipher")
                 or self._is_cryptography_imported()
             )
+            cipher_op = (
+                Operation.DECRYPT
+                if id(node) in self.decrypt_cipher_calls
+                else Operation.ENCRYPT
+            )
             if node.args:
                 first_arg = node.args[0]
                 if isinstance(first_arg, ast.Call):
@@ -889,7 +989,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                             node=node,
                             algorithm=algo,
                             api_or_library="cryptography",
-                            operation=Operation.ENCRYPT,
+                            operation=cipher_op,
                             risk_class=risk,
                             explanation=explanation,
                             remediation=remediation,
@@ -903,7 +1003,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                             node=node,
                             algorithm="3DES",
                             api_or_library="cryptography",
-                            operation=Operation.ENCRYPT,
+                            operation=cipher_op,
                             risk_class=RiskClass.CLASSICAL_WEAK,
                             explanation="Conventionally weak 64-bit block cipher vulnerable to Sweet32 classical birthday collision attacks.",
                             remediation="AES-256-GCM",
@@ -917,7 +1017,7 @@ class PythonASTVisitor(ast.NodeVisitor):
                             node=node,
                             algorithm="ChaCha20",
                             api_or_library="cryptography",
-                            operation=Operation.ENCRYPT,
+                            operation=cipher_op,
                             risk_class=RiskClass.NO_KNOWN_QUANTUM_RISK,
                             explanation="ChaCha20 with 256-bit key provides about 128-bit key-search margin under Grover's algorithm.",
                             remediation="No migration required; ChaCha20 with a 256-bit key has no known practical quantum attack.",
@@ -1052,8 +1152,10 @@ class PythonASTVisitor(ast.NodeVisitor):
             )
             return True
 
-        # 3. DSA.generate
-        if attr_name == "generate" and ("dsa" in resolved_base.lower() or "dsa" in base_id.lower()):
+        # 3. DSA.generate (exact module/class name 'dsa', never substring like 'ecdsa')
+        if attr_name == "generate" and (
+            resolved_base.lower().split(".")[-1] == "dsa" or base_id.lower() == "dsa"
+        ):
             imported = (
                 self._is_pycryptodome_imported("dsa")
                 or self._is_pycryptodome_imported("publickey")
@@ -1158,7 +1260,7 @@ class PythonASTVisitor(ast.NodeVisitor):
             imported = "ssl" in self.aliases or any("ssl" in v.lower() for v in self.aliases.values())
             if node.args:
                 arg_str = self._node_to_string(node.args[0])
-                if "PROTOCOL_TLSv1" in arg_str and "TLSv1_1" not in arg_str and "TLSv1_2" not in arg_str:
+                if re.search(r"\bPROTOCOL_TLSv1(?:_0)?\b", arg_str):
                     self._emit_finding(
                         node=node,
                         algorithm="TLSv1",
@@ -1224,7 +1326,7 @@ class PythonASTVisitor(ast.NodeVisitor):
         if not algos:
             for arg in node.args:
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    if arg.value in ("RS256", "ES256", "PS256", "HS256", "EdDSA", "RS384", "RS512", "ES384", "ES512"):
+                    if arg.value in ("RS256", "ES256", "PS256", "HS256", "EdDSA", "RS384", "RS512", "ES384", "ES512", "none"):
                         algos.append(arg.value)
 
         if not algos:
@@ -1232,7 +1334,14 @@ class PythonASTVisitor(ast.NodeVisitor):
 
         for algo in algos:
             parameters: dict[str, Any] = {}
-            if algo == "RS256":
+            if algo.lower() == "none":
+                explanation = (
+                    "Unsigned token (alg none). This is a classical authentication concern, not a quantum issue; "
+                    "supporting it intentionally in a JWT library is common, accepting it in an application is a vulnerability."
+                )
+                remediation = "Reject alg='none' when verifying untrusted tokens; require signed or authenticated tokens."
+                risk_class = RiskClass.UNKNOWN
+            elif algo == "RS256":
                 explanation = "PyJWT RS256 algorithm uses RSA digital signatures, which are vulnerable to Shor's algorithm."
                 remediation = "Plan migration to post-quantum JWT signature schemes (ML-DSA)."
                 risk_class = RiskClass.QUANTUM_VULNERABLE
@@ -1561,6 +1670,7 @@ class PythonLanguageAdapter(LanguageAdapter):
             file_path_str = path.name
 
         visitor = PythonASTVisitor(file_path=file_path_str, lines=lines)
+        visitor.collect_decryptor_ciphers(tree)
         visitor.visit(tree)
         return visitor.findings
 

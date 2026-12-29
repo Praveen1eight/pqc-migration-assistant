@@ -464,3 +464,37 @@ def test_key_and_cert_loading_end_to_end_api(client: TestClient):
         assert "cryptoFunctions" not in algo_props
         assert "curve" not in algo_props
         assert "parameterSetIdentifier" not in algo_props
+
+
+def test_risk_summary_excludes_dependency_findings(client: TestClient):
+    """Verify GET /api/v1/scans/{id}/risk-summary never counts dependency findings."""
+    proj_resp = client.post("/api/v1/projects", json={"name": "Risk Summary Dep Exclusion"})
+    assert proj_resp.status_code == 201
+    project_id = proj_resp.json()["id"]
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "app/auth.py",
+            "import hashlib\nd = hashlib.md5(b'pw')\n",
+        )
+        zf.writestr("requirements.txt", "cryptography==42.0.0\npyjwt==2.8.0\n")
+
+    scan_resp = client.post(
+        f"/api/v1/projects/{project_id}/scans",
+        files={"file": ("repo.zip", buf.getvalue(), "application/zip")},
+    )
+    assert scan_resp.status_code == 201
+    scan_data = scan_resp.json()
+    scan_id = scan_data["id"]
+
+    # Scan itself includes 1 code finding + 2 dependency findings
+    assert any(f["operation"] == "dependency" for f in scan_data["findings"])
+
+    summary_resp = client.get(f"/api/v1/scans/{scan_id}/risk-summary")
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert summary["total_findings"] == 1
+    assert summary["by_risk_class"]["classical_weak"] == 1
+    assert summary["by_risk_class"]["unknown"] == 0
+    assert "dependency" not in summary["by_operation"]

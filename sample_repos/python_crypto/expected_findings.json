@@ -628,5 +628,50 @@
     "remediation": "Replace with hashlib.sha256 or hashlib.sha3_256.",
     "file_path": "hashlib_refs_and_hmac.py",
     "line_number": 48
+  },
+  {
+    "file": "s3_regression_cases.py",
+    "line": 8,
+    "language": "python",
+    "algorithm": "SHA-256",
+    "api_or_library": "hashlib",
+    "operation": "hash",
+    "risk_class": "no_known_quantum_risk",
+    "confidence": "potential",
+    "evidence": "HASH_TUPLE = (hashlib.sha256,)",
+    "explanation": "algorithm referenced, not called; how it is used depends on the surrounding code",
+    "remediation": "No migration required.",
+    "file_path": "s3_regression_cases.py",
+    "line_number": 8
+  },
+  {
+    "file": "s3_regression_cases.py",
+    "line": 9,
+    "language": "python",
+    "algorithm": "SHA-384",
+    "api_or_library": "hashlib",
+    "operation": "hash",
+    "risk_class": "no_known_quantum_risk",
+    "confidence": "potential",
+    "evidence": "HASH_SET = {hashlib.sha384}",
+    "explanation": "algorithm referenced, not called; how it is used depends on the surrounding code",
+    "remediation": "No migration required.",
+    "file_path": "s3_regression_cases.py",
+    "line_number": 9
+  },
+  {
+    "file": "s3_regression_cases.py",
+    "line": 13,
+    "language": "python",
+    "algorithm": "AES",
+    "api_or_library": "cryptography",
+    "operation": "decrypt",
+    "risk_class": "quantum_reduced_margin",
+    "confidence": "confirmed",
+    "evidence": "cipher = Cipher(algorithms.AES(key), modes.GCM(iv, tag))",
+    "explanation": "Unspecified AES key size requires verification of 256-bit key length; Grover's algorithm roughly halves symmetric key-search strength.",
+    "remediation": "AES-256",
+    "file_path": "s3_regression_cases.py",
+    "line_number": 13
   }
 ]

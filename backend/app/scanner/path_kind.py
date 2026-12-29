@@ -40,6 +40,9 @@ TEST_DIR_INDICATORS: frozenset[str] = frozenset({
     "testdata",
     "test_data",
     "fixtures",
+    "dummyserver",
+    "bench",
+    "benchmarks",
 })
 
 EXAMPLE_DIR_INDICATORS: frozenset[str] = frozenset({
@@ -71,13 +74,13 @@ def classify_path_kind(rel_path: str | Path) -> str:
     if any(p in VENDORED_DIR_INDICATORS for p in parts_lower[:-1]):
         return "vendored"
 
-    # 2. Test heuristics
-    if any(p in TEST_DIR_INDICATORS for p in parts_lower[:-1]):
+    # 2. Test / benchmark / test-server heuristics
+    if any(p in TEST_DIR_INDICATORS or p.startswith("benchmark") for p in parts_lower[:-1]):
         return "test"
     if (
-        filename_lower.startswith("test_")
+        filename_lower.startswith(("test_", "benchmark"))
         or filename_lower.endswith(("_test.py", "_tests.py"))
-        or filename_lower in {"test.py", "tests.py", "conftest.py"}
+        or filename_lower in {"test.py", "tests.py", "conftest.py", "speed.py"}
     ):
         return "test"
 

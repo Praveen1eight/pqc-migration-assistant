@@ -534,13 +534,13 @@ def test_python_adapter_ssl_and_jwt_matches_expected_findings():
 
 def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():
     """
-    End-to-end verification of all 42 golden expected findings across all files
+    End-to-end verification of all 45 golden expected findings across all files
     in sample_repos/python_crypto/.
     """
     with open(EXPECTED_FINDINGS_FILE, encoding="utf-8") as f:
         all_expected = json.load(f)
 
-    assert len(all_expected) == 42
+    assert len(all_expected) == 45
 
     adapter = PythonLanguageAdapter()
     all_extracted: list = []
@@ -548,12 +548,12 @@ def test_python_adapter_all_synthetic_corpus_findings_match_golden_file():
         findings = adapter.extract_crypto_operations(file_path)
         all_extracted.extend(findings)
 
-    # Must find exactly 42 findings total (traps_no_findings.py produces 0)
-    assert len(all_extracted) == 42
+    # Must find exactly 45 findings total (traps_no_findings.py produces 0)
+    assert len(all_extracted) == 45
 
     # Map extracted findings by (file_name, line_number)
     extracted_map = {(f.file_path, f.line_number): f for f in all_extracted}
-    assert len(extracted_map) == 42
+    assert len(extracted_map) == 45
 
     for exp in all_expected:
         key = (exp["file"], exp["line"])
@@ -1067,11 +1067,11 @@ def shadowed_import_trap():
     assert len(findings) == 0
 
 
-def test_scanner_version_is_0_3_0():
-    """Verify single SCANNER_VERSION constant is bumped to 0.3.0."""
+def test_scanner_version_is_0_3_1():
+    """Verify single SCANNER_VERSION constant is bumped to 0.3.1."""
     from app.scanner.version import SCANNER_VERSION
 
-    assert SCANNER_VERSION == "0.3.0"
+    assert SCANNER_VERSION == "0.3.1"
 
 
 def test_sha256_and_aes256_explanations_and_remediation_wording(tmp_path: Path):
@@ -1175,6 +1175,151 @@ def run_all(key, iv):
         assert "output length" in by_algo[shake].explanation.lower()
         assert "capacity" in by_algo[shake].explanation.lower()
         assert not any(ch.isdigit() for ch in by_algo[shake].explanation)
+
+
+def test_hashlib_tuple_set_refs_and_traps(tmp_path: Path):
+    """
+    Verify hashlib references in tuple/set literals are detected when not in a comparison,
+    and tuple/set comparisons, annotations, strings, comments, and local sha1 produce 0 findings.
+    """
+    code = """
+import hashlib
+from hashlib import sha1
+
+ALLOWED_TUPLE = (hashlib.sha256, hashlib.md5)
+ALLOWED_SET = {hashlib.sha384}
+
+def check_traps(digest: hashlib._Hash | None = None, algorithm: str = "sha1", value: str = "SHA1"):
+    HashType = hashlib._Hash
+    _ = "hashlib.md5"  # hashlib.md5 in comment
+    if digest in (hashlib.md5, hashlib.shake_128):
+        return False
+    if digest in {hashlib.md5, hashlib.sha1}:
+        return False
+    if algorithm != "sha1" and value == "SHA1":
+        pass
+
+    def sha1(x):
+        return x
+
+    local_ref = sha1
+    return local_ref(HashType)
+"""
+    test_file = tmp_path / "tuple_set_traps.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    assert [(f.algorithm, f.confidence, f.operation) for f in findings] == [
+        ("SHA-256", Confidence.POTENTIAL, Operation.HASH),
+        ("MD5", Confidence.POTENTIAL, Operation.HASH),
+        ("SHA-384", Confidence.POTENTIAL, Operation.HASH),
+    ]
+
+
+def test_key_load_traps_ssl_and_shadowed_local_functions(tmp_path: Path):
+    """
+    Verify ssl.SSLContext.load_cert_chain, load_verify_locations, and shadowed local
+    functions named load_pem_private_key/load_pem_x509_certificate produce 0 key-load findings.
+    """
+    code = """
+import ssl
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from cryptography.x509 import load_pem_x509_certificate
+
+ctx = ssl.create_default_context()
+ctx.load_cert_chain("cert.pem", "key.pem")
+ctx.load_verify_locations("ca.pem")
+
+def wrapper():
+    def load_pem_private_key(data, password=None):
+        return data
+
+    def load_pem_x509_certificate(data):
+        return data
+
+    k = load_pem_private_key(b"not-cryptography")
+    c = load_pem_x509_certificate(b"not-cryptography")
+    return k, c
+"""
+    test_file = tmp_path / "key_load_traps.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    assert len(findings) == 0
+
+
+def test_jwt_none_algorithm_explanation_and_risk_class(tmp_path: Path):
+    """Verify PyJWT alg='none' keeps RiskClass.UNKNOWN and carries the exact explanation."""
+    code = """
+import jwt
+
+tok = jwt.encode({"sub": "1"}, None, algorithm="none")
+decoded = jwt.decode(tok, None, algorithms=["none"])
+"""
+    test_file = tmp_path / "jwt_none.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    assert len(findings) == 2
+    expected_expl = (
+        "Unsigned token (alg none). This is a classical authentication concern, not a quantum issue; "
+        "supporting it intentionally in a JWT library is common, accepting it in an application is a vulnerability."
+    )
+    assert [f.operation for f in findings] == [Operation.SIGN, Operation.VERIFY]
+    for f in findings:
+        assert f.algorithm == "none"
+        assert f.risk_class == RiskClass.UNKNOWN
+        assert f.explanation == expected_expl
+
+
+def test_s3_confirmed_triage_fixes_decrypt_tlsv12_ed25519_and_ecdsa(tmp_path: Path):
+    """
+    Verify fixes for confirmed patterns from results/notes.md:
+    - Cipher(...).decryptor() / cipher.decryptor() emits Operation.DECRYPT (not ENCRYPT)
+    - TLSVersion.TLSv1_2 and TLSv1_3 do not falsely match TLSv1
+    - Generic candidate.verify(sig, data) with ed25519 imported does not falsely match Ed25519
+    - ecdsa.SigningKey.generate(c) does not falsely match PyCryptodome DSA
+    """
+    code = """
+import ssl
+import ecdsa
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+def decrypt_aes_256(key, iv, tag, ct):
+    cipher = Cipher(algorithms.AES(key), modes.GCM(iv, tag))
+    d = cipher.decryptor()
+    return d.update(ct) + d.finalize()
+
+def encrypt_aes_256(key, iv, pt):
+    cipher = Cipher(algorithms.AES(key), modes.GCM(iv))
+    e = cipher.encryptor()
+    return e.update(pt) + e.finalize()
+
+def configure_modern_tls():
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_3
+    return ctx
+
+def verify_wrapper(candidate, sig, data):
+    return candidate.verify(sig, data)
+
+def ecdsa_bench(curve):
+    return ecdsa.SigningKey.generate(curve).sign(b"msg")
+"""
+    test_file = tmp_path / "triage_fixes.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+    assert [(f.algorithm, f.operation) for f in findings] == [
+        ("AES-256", Operation.DECRYPT),
+        ("AES-256", Operation.ENCRYPT),
+    ]
 
 
 

@@ -8,4 +8,4 @@ from __future__ import annotations
 
 from typing import Final
 
-SCANNER_VERSION: Final[str] = "0.3.0"
+SCANNER_VERSION: Final[str] = "0.3.1"

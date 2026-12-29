@@ -40,6 +40,26 @@ def test_classify_path_kind_heuristics():
     assert classify_path_kind("tutorials/step1.py") == "example"
     assert classify_path_kind("src/example_usage.py") == "example"
 
+    # Additional S3 path classifications:
+    # Non-production: dummyserver/, bench/, benchmark*/, benchmarks/, speed.py, benchmark*.py
+    assert classify_path_kind("dummyserver/socketserver.py") == "test"
+    assert classify_path_kind("bench/run_bench.py") == "test"
+    assert classify_path_kind("benchmark_suite/hash_perf.py") == "test"
+    assert classify_path_kind("benchmarks/rsa_bench.py") == "test"
+    assert classify_path_kind("speed.py") == "test"
+    assert classify_path_kind("benchmark_rsa.py") == "test"
+
+    # Vendored variants
+    assert classify_path_kind("vendor/pkg/mod.py") == "vendored"
+    assert classify_path_kind("third_party/pkg/mod.py") == "vendored"
+    assert classify_path_kind("_vendor/pkg/mod.py") == "vendored"
+
+    # Tooling/docs/normal source paths remain production
+    assert classify_path_kind("docs/conf.py") == "production"
+    assert classify_path_kind("tools/gen_keys.py") == "production"
+    assert classify_path_kind("scripts/helper.py") == "production"
+    assert classify_path_kind("src/package/module.py") == "production"
+
     # Production
     assert classify_path_kind("app/auth.py") == "production"
     assert classify_path_kind("cryptography_asymmetric.py") == "production"
@@ -58,7 +78,7 @@ def test_validate_repos_on_sample_repos_folder():
 
         repo_name, repo_path = next((name, path) for name, path in repos if name == "python_crypto")
         findings = scan_single_repo(repo_name, repo_path)
-        assert len(findings) == 42
+        assert len(findings) == 45
 
         findings_csv, summary_csv = write_csv_reports(findings, out_path)
         assert findings_csv.exists()
@@ -67,7 +87,7 @@ def test_validate_repos_on_sample_repos_folder():
         with findings_csv.open("r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             rows = list(reader)
-            assert len(rows) == 42
+            assert len(rows) == 45
             assert all(r["repo"] == "python_crypto" for r in rows)
             assert all(r["path_kind"] == "production" for r in rows)
 
@@ -77,12 +97,12 @@ def test_validate_repos_on_sample_repos_folder():
             assert len(summary_rows) == 1
             s = summary_rows[0]
             assert s["repo"] == "python_crypto"
-            assert int(s["total_findings"]) == 42
+            assert int(s["total_findings"]) == 45
             assert int(s["quantum_vulnerable"]) == 15
             assert int(s["classical_weak"]) == 14
-            assert int(s["quantum_reduced_margin"]) == 2
-            assert int(s["no_known_quantum_risk"]) == 11
-            assert int(s["production"]) == 42
+            assert int(s["quantum_reduced_margin"]) == 3
+            assert int(s["no_known_quantum_risk"]) == 13
+            assert int(s["production"]) == 45
 
 
 def test_draw_stratified_sample():
