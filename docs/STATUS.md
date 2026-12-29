@@ -3,25 +3,24 @@
 Save as `docs/STATUS.md`. Keep it under 150 lines. Details and full task prompts live in `docs/PLAYBOOK.md`.
 This file replaces `PROGRESS.md` as the thing the agent reads and updates. `PROGRESS.md` is an archive; do not read it.
 
-Last updated: 2026-12-25
+Last updated: 2026-12-29
 Team: Praveen Raja V, Pranav Ameta. Guide: Dr R Sheeba.
 
 ## 1. What this project is (honest summary, safe to show the guide)
 
 A web app (React + FastAPI + SQL) that statically scans Python projects for cryptography, classifies each finding by quantum risk (quantum_vulnerable, classical_weak, quantum_reduced_margin, no_known_quantum_risk, unknown), shows evidence (file, line, snippet), and gives rule-based NIST PQC recommendations (FIPS 203/204/205). The scanner never executes scanned code. No AI is used for findings.
-Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings); accuracy on real code is NOT yet measured (labeling pending). Python only. Postgres/Docker unverified (tests run on SQLite). Library compatibility for PQC is unverified by design.
+Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findings; `scanner-v0.3.0`: 514 findings, 140 added, 0 removed); accuracy on real code is NOT yet measured (labeling pending). Python only. Postgres/Docker unverified (tests run on SQLite). Library compatibility for PQC is unverified by design.
 
 ## 2. Current state (update after every task)
 
-- Scanner version string in code: 0.3.0 (partly implemented, NOT released; no tag). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`.
+- Scanner version string in code: 0.3.0 (`scanner-v0.3.0` tagged at `865713c`). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`, `scanner-v0.3.0`.
 - Tests: 260 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
-- Last known commit: 4943c23 (scanner 0.3.0 hash value-ref/HMAC support + analysis script; committed unreviewed).
+- Last known commit: 865713c (tagged `scanner-v0.3.0`).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S2: Labeling** (human only, PLAYBOOK section 5.2) — then **S3: Scanner v0.3.0** (PLAYBOOK section 5.6, starts only after `results/notes.md` exists).
-> (Human: review S14 and S20 diffs, commit, push, and verify the Reports page in the browser.)
+> **S2: Labeling** (human only, PLAYBOOK section 5.2) — including the 140 added findings in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` — then **S6: Aggregate tables** (PLAYBOOK section 5.8). (S3 full labeling-driven fixes also remain open pending `results/notes.md`.)
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -40,15 +39,15 @@ Measured so far: 13 real open-source repos scanned (scanner 0.2.0, 374 findings)
 - S14: GitHub Actions workflow added at `.github/workflows/ci.yml` (push + pull_request, pinned Python 3.13 pytest and Node 22 npm ci/lint/build, no secrets) with CI workflow/portability tests in `tests/test_ci_workflow.py`.
 - S20: JSON, CSV (formula-guarded), and printable HTML scan reports (`/api/v1/scans/{id}/reports/{json,csv,html}`) with code/dependency separation, HTML escaping, scanner version, known limitations, Reports page buttons, and tests.
 - Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512/SHAKE128/SHAKE256/ChaCha20/AES Grover wording, per-family `no_known_quantum_risk` recommendations in `engine.py`, `priority.py` and UI/doc verdict wording, non-SHA-1 HMAC note, HS256 CBOM `"mac"` primitive, and property-based tests.
+- S5 (rerun & diff): Reran 13-repo corpus with `scanner-v0.3.0` (`865713c`) into `results/v0.3.0/` (514 findings vs 374 in `v0.2.0`; 140 added, 0 removed) and wrote `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` with empty `label` column (labeling pending).
 - Docs: PLAYBOOK, scanner-limitations, architecture, presentation deck (reviewed by guide), paper draft `paper.tex` (IEEE skeleton with TODO placeholders; keep a copy in the repo under `paper/`).
 
-## 5. Remaining steps (20 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (19 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
-- S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2] (human only)
-- S3 **MIN** Scanner v0.3.0 task (review existing hash/HMAC code, add path, dependency, key-load, none fixes and labeling fixes) [5.6]
-- S4 **MIN** Human reviews diff, commits, tags `scanner-v0.3.0`
-- S5 **MIN** Rerun corpus into `results\v0.3.0`, compare with v0.2.0, label added and removed findings [5.7]
+- S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2], plus added rows in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` (human only)
+- S3 **MIN** Scanner v0.3.1 task (path, dependency, key-load, none fixes and labeling fixes from `results/notes.md`) [5.6]
+- S4 **MIN** Human reviews diff, commits, tags `scanner-v0.3.1`
 - S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
