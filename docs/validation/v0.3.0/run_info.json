@@ -1,0 +1,75 @@
+{
+  "scanner_version": "0.3.0",
+  "scanner_tag": "scanner-v0.3.0",
+  "project_commit": "865713cb7ae9a58659b214e025ed8303741144fb",
+  "project_dirty": false,
+  "input_folder": "C:\\Users\\Prave\\scan-corpus",
+  "date": "2026-12-29T05:10:25.180558+00:00",
+  "repos": [
+    {
+      "name": "authlib",
+      "path": "C:\\Users\\Prave\\scan-corpus\\authlib",
+      "commit": "9490bf5ba645b374d739799adde0ec0b132a33d0"
+    },
+    {
+      "name": "itsdangerous",
+      "path": "C:\\Users\\Prave\\scan-corpus\\itsdangerous",
+      "commit": "672971d66a2ef9f85151e53283113f33d642dabd"
+    },
+    {
+      "name": "oauthlib",
+      "path": "C:\\Users\\Prave\\scan-corpus\\oauthlib",
+      "commit": "179287a5f9067aac7b1c0d71c4c5e083ccbf58f2"
+    },
+    {
+      "name": "pyjwt",
+      "path": "C:\\Users\\Prave\\scan-corpus\\pyjwt",
+      "commit": "0d231bfe088fc9af9a102ad04533daa50cbb2ac5"
+    },
+    {
+      "name": "pyopenssl",
+      "path": "C:\\Users\\Prave\\scan-corpus\\pyopenssl",
+      "commit": "edd41a01e7853958afe578df97198400fc13c80f"
+    },
+    {
+      "name": "pyotp",
+      "path": "C:\\Users\\Prave\\scan-corpus\\pyotp",
+      "commit": "802e6618bdb3ef2dc04bff20dd299d90204e9561"
+    },
+    {
+      "name": "python-ecdsa",
+      "path": "C:\\Users\\Prave\\scan-corpus\\python-ecdsa",
+      "commit": "71e3fc7240cf31584fb0e10bd58e2830f2fc5afc"
+    },
+    {
+      "name": "python-jose",
+      "path": "C:\\Users\\Prave\\scan-corpus\\python-jose",
+      "commit": "018b310ddb8b50dcfd09a0c152117835a21dd656"
+    },
+    {
+      "name": "python-rsa",
+      "path": "C:\\Users\\Prave\\scan-corpus\\python-rsa",
+      "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea"
+    },
+    {
+      "name": "requests",
+      "path": "C:\\Users\\Prave\\scan-corpus\\requests",
+      "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+    },
+    {
+      "name": "sigstore-python",
+      "path": "C:\\Users\\Prave\\scan-corpus\\sigstore-python",
+      "commit": "c98a5c4fa74492c9ba2db96f8c47c12adb8a9d05"
+    },
+    {
+      "name": "ssh-audit",
+      "path": "C:\\Users\\Prave\\scan-corpus\\ssh-audit",
+      "commit": "391bade118d433e9090e73453c19c1c6a5c1e628"
+    },
+    {
+      "name": "urllib3",
+      "path": "C:\\Users\\Prave\\scan-corpus\\urllib3",
+      "commit": "90afd7d87cb348c16094cc24493971324be928a0"
+    }
+  ]
+}

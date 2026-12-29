@@ -1067,11 +1067,11 @@ def shadowed_import_trap():
     assert len(findings) == 0
 
 
-def test_scanner_version_is_0_3_1():
-    """Verify single SCANNER_VERSION constant is bumped to 0.3.1."""
+def test_scanner_version_is_0_3_2():
+    """Verify single SCANNER_VERSION constant is bumped to 0.3.2."""
     from app.scanner.version import SCANNER_VERSION
 
-    assert SCANNER_VERSION == "0.3.1"
+    assert SCANNER_VERSION == "0.3.2"
 
 
 def test_sha256_and_aes256_explanations_and_remediation_wording(tmp_path: Path):
@@ -1320,6 +1320,88 @@ def ecdsa_bench(curve):
         ("AES-256", Operation.DECRYPT),
         ("AES-256", Operation.ENCRYPT),
     ]
+
+
+def test_ed25519_or_ed448_narrow_detection_and_traps(tmp_path: Path):
+    """
+    Narrow Ed25519/Ed448 sign/verify detection:
+    - Union annotation Ed25519PrivateKey | Ed448PrivateKey -> "Ed25519 or Ed448", potential
+    - TypeAlias AllowedOKPKeys + IfExp isinstance -> "Ed25519 or Ed448", potential
+    - SSHCertificateBuilder()...sign(ca) where ca is an Ed25519 key -> Ed25519 sign, confirmed
+    - isinstance(self.key, ed25519.Ed25519PublicKey) guard -> Ed25519 verify, confirmed
+    - Traps (candidate.verify, CRL builder.sign with non-Ed key, mixed AllowedKeys union) -> 0 findings
+    """
+    code = """
+from typing import TypeAlias, Union
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey, Ed448PublicKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+
+try:
+    AllowedOKPKeys: TypeAlias = Union[
+        Ed25519PrivateKey, Ed25519PublicKey, Ed448PrivateKey, Ed448PublicKey
+    ]
+    AllowedKeys: TypeAlias = Union[RSAPrivateKey, AllowedOKPKeys]
+except ModuleNotFoundError:
+    AllowedOKPKeys = object
+    AllowedKeys = object
+
+
+class OKPAlgorithm:
+    def sign(self, msg: bytes, key: Ed25519PrivateKey | Ed448PrivateKey) -> bytes:
+        return key.sign(msg)
+
+    def verify(self, msg: bytes, key: AllowedOKPKeys, sig: bytes) -> None:
+        public_key = (
+            key.public_key()
+            if isinstance(key, (Ed25519PrivateKey, Ed448PrivateKey))
+            else key
+        )
+        public_key.verify(sig, msg)
+
+
+def make_ssh_cert(private_key):
+    ca = ed25519.Ed25519PrivateKey.generate()
+    return (
+        serialization.SSHCertificateBuilder()
+        .public_key(private_key.public_key())
+        .sign(ca)
+    )
+
+
+class KeyWrapper:
+    def __init__(self, key):
+        self.key = key
+
+    def verify(self, signature: bytes, data: bytes) -> None:
+        if isinstance(self.key, ed25519.Ed25519PublicKey):
+            self.key.verify(signature=signature, data=data)
+
+
+def traps_must_not_trigger(candidate, builder, crl_key, mixed_key: AllowedKeys):
+    candidate.verify(b"sig", b"data")
+    builder.sign(crl_key, algorithm=hashes.SHA512())
+    x509.CertificateRevocationListBuilder().sign(crl_key, algorithm=hashes.SHA512())
+    mixed_key.sign(b"msg")
+"""
+    test_file = tmp_path / "ed_narrow.py"
+    test_file.write_text(code, encoding="utf-8")
+
+    adapter = PythonLanguageAdapter()
+    findings = adapter.extract_crypto_operations(test_file)
+
+    got = [(f.algorithm, f.operation, f.confidence, f.risk_class) for f in findings]
+    assert got == [
+        ("Ed25519 or Ed448", Operation.SIGN, Confidence.POTENTIAL, RiskClass.QUANTUM_VULNERABLE),
+        ("Ed25519 or Ed448", Operation.VERIFY, Confidence.POTENTIAL, RiskClass.QUANTUM_VULNERABLE),
+        ("Ed25519", Operation.KEYGEN, Confidence.CONFIRMED, RiskClass.QUANTUM_VULNERABLE),
+        ("Ed25519", Operation.SIGN, Confidence.CONFIRMED, RiskClass.QUANTUM_VULNERABLE),
+        ("Ed25519", Operation.VERIFY, Confidence.CONFIRMED, RiskClass.QUANTUM_VULNERABLE),
+    ]
+
 
 
 

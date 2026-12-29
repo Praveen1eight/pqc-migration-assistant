@@ -1,0 +1,14 @@
+repo,file_count,python_file_count,total_findings,quantum_vulnerable,classical_weak,quantum_reduced_margin,no_known_quantum_risk,unknown,confirmed,potential,confidence_unknown,production,test,example,vendored,runtime_seconds,parse_warnings
+authlib,665,391,77,22,2,6,30,17,49,28,0,49,28,0,0,4.1885,0
+itsdangerous,50,15,10,0,4,0,6,0,1,9,0,1,9,0,0,0.1431,0
+oauthlib,265,157,25,6,3,0,11,5,14,11,0,20,5,0,0,1.5362,0
+pyjwt,94,26,145,22,0,0,108,15,127,18,0,20,125,0,0,0.3969,0
+pyopenssl,56,18,14,5,0,0,0,9,5,9,0,4,10,0,0,0.3291,0
+pyotp,28,11,18,0,10,0,8,0,0,18,0,7,11,0,0,0.144,0
+python-ecdsa,81,34,80,8,20,0,51,1,23,57,0,20,60,0,0,0.6929,2
+python-jose,66,38,39,6,0,2,22,9,15,24,0,30,9,0,0,0.4294,0
+python-rsa,61,30,8,0,2,0,6,0,0,8,0,8,0,0,0,0.4001,0
+requests,130,37,5,0,3,0,2,0,0,5,0,5,0,0,0,0.5355,0
+sigstore-python,215,66,80,35,0,0,26,19,54,26,0,36,44,0,0,0.7017,0
+ssh-audit,185,50,3,0,1,0,2,0,2,1,0,2,1,0,0,0.6011,0
+urllib3,190,83,10,0,7,0,0,3,2,8,0,4,6,0,0,1.3162,0

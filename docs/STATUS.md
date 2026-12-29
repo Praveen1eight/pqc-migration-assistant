@@ -9,18 +9,18 @@ Team: Praveen Raja V, Pranav Ameta. Guide: Dr R Sheeba.
 ## 1. What this project is (honest summary, safe to show the guide)
 
 A web app (React + FastAPI + SQL) that statically scans Python projects for cryptography, classifies each finding by quantum risk (quantum_vulnerable, classical_weak, quantum_reduced_margin, no_known_quantum_risk, unknown), shows evidence (file, line, snippet), and gives rule-based NIST PQC recommendations (FIPS 203/204/205). The scanner never executes scanned code. No AI is used for findings.
-Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findings; `scanner-v0.3.0`: 514 findings, 140 added, 0 removed); accuracy on real code is NOT yet measured (labeling pending). Python only. Postgres/Docker unverified (tests run on SQLite). Library compatibility for PQC is unverified by design.
+Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findings; `scanner-v0.3.0`: 514 findings, 140 added, 0 removed; `scanner-v0.3.1`: 513 findings, 10 added, 11 removed vs v0.3.0); accuracy on real code is NOT yet measured (labeling pending). Python only. Postgres/Docker unverified (tests run on SQLite). Library compatibility for PQC is unverified by design.
 
 ## 2. Current state (update after every task)
 
-- Scanner version string in code: 0.3.1 (untagged S3 working tree on top of `865713c`). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`, `scanner-v0.3.0`.
-- Tests: 267 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
-- Last known commit: 865713c (tagged `scanner-v0.3.0`).
+- Scanner version string in code: 0.3.2 (untagged working tree on top of `259b8c4`). Released tags: `scanner-baseline-v0`, `scanner-v1`, `scanner-v0.2.0`, `scanner-v0.3.0`, `scanner-v0.3.1`.
+- Tests: 268 passed, 1 xfailed (xfail = key passed as function parameter to sign(); known gap).
+- Last known commit: 259b8c4 (tagged `scanner-v0.3.1`).
 - Baseline results (scanner 0.2.0 on the corpus) must be kept in `C:\Users\Prave\scan-results\v0.2.0` (copy of `results/`). Check it exists.
 
 ## 3. Current task
 
-> **S2: Labeling** (human only, PLAYBOOK section 5.2) — including the 140 added findings in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` — then **S4: Review, commit & tag `scanner-v0.3.1`** and **S6: Aggregate tables** (PLAYBOOK section 5.8).
+> **S2: Labeling** (human only, PLAYBOOK section 5.2) — including `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` (140 rows) and `results/v0.3.1/diff_v0.3.0_to_v0.3.1.csv` (21 rows) — then **S6: Aggregate tables** (run `analyze_validation.py precision` after S2 and update `docs/validation/`, PLAYBOOK section 5.8).
 
 (Agent: when you finish, replace this block with the next task from section 5 and update section 4.)
 
@@ -41,13 +41,15 @@ Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findin
 - Scanner wording/CBOM fixes: corrected SHA-256/SHA3-256/SHA-384/SHA-512/SHA3-384/SHA3-512/SHAKE128/SHAKE256/ChaCha20/AES Grover wording, per-family `no_known_quantum_risk` recommendations in `engine.py`, `priority.py` and UI/doc verdict wording, non-SHA-1 HMAC note, HS256 CBOM `"mac"` primitive, and property-based tests.
 - S5 (rerun & diff): Reran 13-repo corpus with `scanner-v0.3.0` (`865713c`) into `results/v0.3.0/` (514 findings vs 374 in `v0.2.0`; 140 added, 0 removed) and wrote `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` with empty `label` column (labeling pending).
 - S3 (Scanner `0.3.1`): Added `dummyserver`/`bench`/`speed` test path rules, dependency `manifest_role` + lock/constraints parsing, risk-summary dep exclusion, tuple/set `hashlib` refs, `.decryptor()`, key-load shadowing check, JWT `alg="none"` explanation + `unknown` engine guard, `TLSv1_2`/`1_3` regex & `ed25519`/`ecdsa` triage fixes, synthetic corpus (42->45), limitations doc, tests.
+- S4 (`scanner-v0.3.1` tag): Committed and tagged `scanner-v0.3.1` at `259b8c4`.
+- v0.3.1 corpus rerun & aggregate counts: Reran 13-repo corpus with `scanner-v0.3.1` (`259b8c4`) into `results/v0.3.1/` (513 findings vs 514 in `v0.3.0`; 10 added, 11 removed, 1 `path_kind` prod->test), wrote `results/v0.3.1/diff_v0.3.0_to_v0.3.1.csv` with empty `label` column, and saved counts/prevalence tables in `docs/validation/` (S2 and S6 remain open pending human labels).
+- Scanner `0.3.2`: Added narrow Ed25519/Ed448 rule (type annotations/TypeAlias, `isinstance` guards, cert/SSH builder signing with tracked Ed keys; `"Ed25519 or Ed448"` potential when ambiguous) preserving `candidate.verify`/CRL traps; bumped version to `0.3.2`.
 
-## 5. Remaining steps (18 remaining; the minimum finish line is marked **MIN**)
+## 5. Remaining steps (17 remaining; the minimum finish line is marked **MIN**)
 
 Validation and scanner
-- S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2], plus added rows in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` (human only)
-- S4 **MIN** Human reviews diff, commits, tags `scanner-v0.3.1`
-- S6 **MIN** Run `analyze_validation.py`, save aggregate tables in `docs/validation/` [5.8]
+- S2 **MIN** Label production findings by hand, both authors, 15 shared rows first [5.2], plus diff rows in `results/v0.3.0/diff_v0.2.0_to_v0.3.0.csv` and `results/v0.3.1/diff_v0.3.0_to_v0.3.1.csv` (human only)
+- S6 **MIN** Run `analyze_validation.py` (precision pending S2; counts/prevalence saved), update aggregate tables in `docs/validation/` [5.8]
 
 Polish current features
 - S11 **MIN** Verify NIST section references in `pqc_kb.json` by hand against the PDFs [6.7] (human only)

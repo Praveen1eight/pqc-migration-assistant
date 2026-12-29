@@ -78,6 +78,21 @@ CERT_LOAD_FUNCTIONS: Final[frozenset[str]] = frozenset(
     }
 )
 
+ED25519_TYPE_NAMES: Final[frozenset[str]] = frozenset(
+    {"Ed25519PrivateKey", "Ed25519PublicKey"}
+)
+ED448_TYPE_NAMES: Final[frozenset[str]] = frozenset(
+    {"Ed448PrivateKey", "Ed448PublicKey"}
+)
+CRYPTOGRAPHY_CERT_BUILDERS: Final[frozenset[str]] = frozenset(
+    {
+        "SSHCertificateBuilder",
+        "CertificateBuilder",
+        "CertificateSigningRequestBuilder",
+        "CertificateRevocationListBuilder",
+    }
+)
+
 
 class PythonASTVisitor(ast.NodeVisitor):
     """AST visitor that resolves imports and detects cryptographic operations."""
@@ -91,6 +106,7 @@ class PythonASTVisitor(ast.NodeVisitor):
         self.aliases: dict[str, str] = {}
         # Scoped variable tracking (e.g. parameters -> dh_parameters)
         self.scope_vars: dict[str, dict[str, Any]] = {}
+        self.type_aliases: dict[str, frozenset[str]] = {}
         self.shadowed_names: set[str] = set()
         self.current_function: str | None = None
         self.handled_call_nodes: set[int] = set()
@@ -218,6 +234,15 @@ class PythonASTVisitor(ast.NodeVisitor):
             + ([node.args.kwarg] if node.args.kwarg else [])
         ):
             self.shadowed_names.add(arg.arg)
+            if arg.annotation is not None:
+                ed_curves = self._resolve_ed_type_curves(arg.annotation)
+                if ed_curves:
+                    self.scope_vars[arg.arg] = {
+                        "type": "ed_key",
+                        "curves": ed_curves,
+                        "imported": self._is_ed_imported(ed_curves),
+                        "definite": len(ed_curves) == 1,
+                    }
 
         # Visit decorators, defaults, and body, keeping annotations guarded
         for dec in node.decorator_list:
@@ -269,8 +294,26 @@ class PythonASTVisitor(ast.NodeVisitor):
             self._emit_hashlib_ref(node.value)
 
         target_name = self._get_name_id(node.target)
+        scope_key = self._get_scope_key(node.target)
         if target_name:
             self.shadowed_names.add(target_name)
+        if scope_key:
+            ann_target = self._resolve_target(node.annotation)
+            if node.value is not None and ann_target.split(".")[-1] == "TypeAlias":
+                alias_curves = self._resolve_ed_type_curves(node.value)
+                if alias_curves:
+                    self.type_aliases[scope_key] = alias_curves
+            elif node.value is not None and (val_ed := self._resolve_ed_expr_info(node.value)) is not None:
+                self.scope_vars[scope_key] = val_ed
+            else:
+                ed_curves = self._resolve_ed_type_curves(node.annotation)
+                if ed_curves:
+                    self.scope_vars[scope_key] = {
+                        "type": "ed_key",
+                        "curves": ed_curves,
+                        "imported": self._is_ed_imported(ed_curves),
+                        "definite": len(ed_curves) == 1,
+                    }
 
         self._in_annotation_depth += 1
         try:
@@ -281,6 +324,23 @@ class PythonASTVisitor(ast.NodeVisitor):
         self.visit(node.target)
         if node.value is not None:
             self.visit(node.value)
+
+    def visit_If(self, node: ast.If) -> None:
+        self.visit(node.test)
+        guards = self._extract_isinstance_ed_guards(node.test)
+        old_vars = self.scope_vars.copy()
+        for target_key, curves in guards:
+            self.scope_vars[target_key] = {
+                "type": "ed_key",
+                "curves": curves,
+                "imported": self._is_ed_imported(curves),
+                "definite": len(curves) == 1,
+            }
+        for stmt in node.body:
+            self.visit(stmt)
+        self.scope_vars = old_vars
+        for stmt in node.orelse:
+            self.visit(stmt)
 
     def visit_Dict(self, node: ast.Dict) -> None:
         if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
@@ -394,14 +454,26 @@ class PythonASTVisitor(ast.NodeVisitor):
                         "imported": self._is_cryptography_imported("dh"),
                     }
 
-            # Case: key = ed25519.Ed25519PrivateKey.generate()
-            elif "ed25519" in resolved_func.lower() and getattr(call.func, "attr", "") == "generate":
-                if target_name:
-                    self.scope_vars[target_name] = {
-                        "type": "ed25519_key",
-                        "curve": "Ed25519",
-                        "imported": self._is_cryptography_imported("ed25519"),
+            # Case: key = ed25519.Ed25519PrivateKey.generate() / from_private_bytes / from_public_bytes
+            elif (
+                ("ed25519" in resolved_func.lower() or "ed448" in resolved_func.lower())
+                and not (resolved_func.startswith("Crypto.") or resolved_func.startswith("Cryptodome."))
+                and getattr(call.func, "attr", "") in ("generate", "from_private_bytes", "from_public_bytes")
+            ):
+                curve = "Ed448" if "ed448" in resolved_func.lower() else "Ed25519"
+                submod = "ed448" if curve == "Ed448" else "ed25519"
+                if scope_key := self._get_scope_key(node.targets[0]) if node.targets else None:
+                    self.scope_vars[scope_key] = {
+                        "type": "ed_key",
+                        "curves": frozenset({curve}),
+                        "imported": self._is_cryptography_imported(submod),
+                        "definite": True,
                     }
+
+            # Case: builder = serialization.SSHCertificateBuilder() / x509 builders
+            elif self._is_cryptography_cert_builder_expr(call):
+                if scope_key := self._get_scope_key(node.targets[0]) if node.targets else None:
+                    self.scope_vars[scope_key] = {"type": "cryptography_builder"}
 
             # Case: key = x25519.X25519PrivateKey.generate()
             elif "x25519" in resolved_func.lower() and getattr(call.func, "attr", "") == "generate":
@@ -419,6 +491,16 @@ class PythonASTVisitor(ast.NodeVisitor):
                         "type": "ChaCha20",
                         "already_reported": True,
                     }
+
+        # Track Ed25519/Ed448 aliases and derived key expressions (public_key(), IfExp)
+        for target in node.targets:
+            scope_key = self._get_scope_key(target)
+            if not scope_key:
+                continue
+            if alias_curves := self._resolve_ed_type_curves(node.value):
+                self.type_aliases[scope_key] = alias_curves
+            elif ed_info := self._resolve_ed_expr_info(node.value):
+                self.scope_vars[scope_key] = ed_info
 
         # Check right-hand side for hashlib algorithm references as values
         if self._in_compare_depth == 0 and self._in_annotation_depth == 0:
@@ -863,25 +945,24 @@ class PythonASTVisitor(ast.NodeVisitor):
                 )
                 return True
 
-            # 3. Ed25519
-            if (
-                var_info.get("type") == "ed25519_key"
-                or "ed25519" in base_var.lower()
-            ):
-                imported = var_info.get("imported", False) or self._is_cryptography_imported("ed25519")
-                action_text = "signing" if op == Operation.SIGN else "verification"
-                self._emit_finding(
-                    node=node,
-                    algorithm="Ed25519",
-                    api_or_library="cryptography",
-                    operation=op,
-                    risk_class=RiskClass.QUANTUM_VULNERABLE,
-                    explanation=f"Ed25519 digital signature {action_text} is quantum-vulnerable.",
-                    remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
-                    confidence=Confidence.CONFIRMED if imported else Confidence.POTENTIAL,
-                    parameters={"curve": "Ed25519"},
-                )
+            # 3. Ed25519 / Ed448 (narrow rule: explicit key binding, type annotation, isinstance guard, or cert builder signing with an Ed key)
+            receiver_info = self._resolve_ed_expr_info(node.func.value)
+            if receiver_info is not None:
+                self._emit_ed_sign_verify(node, op, receiver_info)
                 return True
+
+            if op == Operation.SIGN and self._is_cryptography_cert_builder_expr(node.func.value):
+                key_arg: ast.AST | None = node.args[0] if node.args else None
+                if key_arg is None:
+                    for kw in node.keywords:
+                        if kw.arg in ("private_key", "key"):
+                            key_arg = kw.value
+                            break
+                if key_arg is not None:
+                    key_info = self._resolve_ed_expr_info(key_arg)
+                    if key_info is not None:
+                        self._emit_ed_sign_verify(node, op, key_info)
+                        return True
 
         # --- D. exchange (ECDH, DH, X25519) ---
         if attr_name == "exchange":
@@ -1559,6 +1640,212 @@ class PythonASTVisitor(ast.NodeVisitor):
             val = self._resolve_target(node.value)
             return f"{val}.{node.attr}"
         return ""
+
+    def _get_scope_key(self, node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            base = self._get_scope_key(node.value)
+            return f"{base}.{node.attr}" if base else node.attr
+        return ""
+
+    def _is_ed_imported(self, curves: frozenset[str]) -> bool:
+        return ("Ed25519" in curves and self._is_cryptography_imported("ed25519")) or (
+            "Ed448" in curves and self._is_cryptography_imported("ed448")
+        )
+
+    def _resolve_ed_type_curves(
+        self, node: ast.AST | None, allow_tuple: bool = False
+    ) -> frozenset[str] | None:
+        """Resolve an AST type expression strictly to Ed25519/Ed448 curves, or None."""
+        if node is None:
+            return None
+        if isinstance(node, ast.Name):
+            if node.id in self.type_aliases:
+                return self.type_aliases[node.id]
+            resolved = self._resolve_target(node)
+            leaf = resolved.split(".")[-1]
+            if leaf in ED25519_TYPE_NAMES and (
+                "cryptography" in resolved or self._is_cryptography_imported("ed25519")
+            ):
+                return frozenset({"Ed25519"})
+            if leaf in ED448_TYPE_NAMES and (
+                "cryptography" in resolved or self._is_cryptography_imported("ed448")
+            ):
+                return frozenset({"Ed448"})
+            return None
+        if isinstance(node, ast.Attribute):
+            resolved = self._resolve_target(node)
+            leaf = node.attr
+            if leaf in ED25519_TYPE_NAMES and (
+                "cryptography" in resolved or self._is_cryptography_imported("ed25519")
+            ):
+                return frozenset({"Ed25519"})
+            if leaf in ED448_TYPE_NAMES and (
+                "cryptography" in resolved or self._is_cryptography_imported("ed448")
+            ):
+                return frozenset({"Ed448"})
+            return None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left = self._resolve_ed_type_curves(node.left)
+            right = self._resolve_ed_type_curves(node.right)
+            if left and right:
+                return left | right
+            return None
+        if isinstance(node, ast.Subscript):
+            sub_target = self._resolve_target(node.value)
+            if sub_target.split(".")[-1] == "Union":
+                if isinstance(node.slice, ast.Tuple):
+                    curves: set[str] = set()
+                    for elt in node.slice.elts:
+                        elt_curves = self._resolve_ed_type_curves(elt)
+                        if not elt_curves:
+                            return None
+                        curves.update(elt_curves)
+                    return frozenset(curves) if curves else None
+                return self._resolve_ed_type_curves(node.slice)
+            return None
+        if allow_tuple and isinstance(node, ast.Tuple):
+            curves = set()
+            for elt in node.elts:
+                elt_curves = self._resolve_ed_type_curves(elt)
+                if not elt_curves:
+                    return None
+                curves.update(elt_curves)
+            return frozenset(curves) if curves else None
+        return None
+
+    def _extract_isinstance_ed_guards(
+        self, test: ast.AST
+    ) -> list[tuple[str, frozenset[str]]]:
+        """Extract positive isinstance(target, Ed25519/Ed448 types) guards from test."""
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            guards: list[tuple[str, frozenset[str]]] = []
+            for val in test.values:
+                guards.extend(self._extract_isinstance_ed_guards(val))
+            return guards
+        if (
+            isinstance(test, ast.Call)
+            and isinstance(test.func, ast.Name)
+            and test.func.id == "isinstance"
+            and len(test.args) == 2
+        ):
+            target_key = self._get_scope_key(test.args[0])
+            curves = self._resolve_ed_type_curves(test.args[1], allow_tuple=True)
+            if target_key and curves:
+                return [(target_key, curves)]
+        return []
+
+    def _resolve_ed_expr_info(
+        self, expr: ast.AST, extra_vars: dict[str, dict[str, Any]] | None = None
+    ) -> dict[str, Any] | None:
+        """Resolve an expression to tracked Ed25519/Ed448 key metadata, or None."""
+        vars_map = extra_vars if extra_vars is not None else self.scope_vars
+        if isinstance(expr, (ast.Name, ast.Attribute)):
+            sk = self._get_scope_key(expr)
+            info = vars_map.get(sk)
+            if info and info.get("type") in ("ed_key", "ed25519_key", "ed448_key"):
+                curves = info.get("curves")
+                if not curves and info.get("curve"):
+                    curves = frozenset({info["curve"]})
+                if curves:
+                    return {
+                        "type": "ed_key",
+                        "curves": frozenset(curves),
+                        "imported": bool(info.get("imported", False)),
+                        "definite": bool(info.get("definite", len(curves) == 1)),
+                    }
+            return None
+        if (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Attribute)
+            and expr.func.attr == "public_key"
+            and not expr.args
+            and not expr.keywords
+        ):
+            return self._resolve_ed_expr_info(expr.func.value, extra_vars=vars_map)
+        if isinstance(expr, ast.IfExp):
+            guards = self._extract_isinstance_ed_guards(expr.test)
+            branch_vars = dict(vars_map)
+            for g_key, g_curves in guards:
+                branch_vars[g_key] = {
+                    "type": "ed_key",
+                    "curves": g_curves,
+                    "imported": self._is_ed_imported(g_curves),
+                    "definite": len(g_curves) == 1,
+                }
+            body_info = self._resolve_ed_expr_info(expr.body, extra_vars=branch_vars)
+            else_info = self._resolve_ed_expr_info(expr.orelse, extra_vars=vars_map)
+            if body_info and else_info:
+                curves = body_info["curves"] | else_info["curves"]
+                return {
+                    "type": "ed_key",
+                    "curves": curves,
+                    "imported": body_info["imported"] or else_info["imported"],
+                    "definite": body_info["definite"] and else_info["definite"] and len(curves) == 1,
+                }
+        return None
+
+    def _is_cryptography_cert_builder_expr(self, expr: ast.AST) -> bool:
+        """Return True if expr is a cryptography x509/SSH certificate builder or chained call."""
+        cur: ast.AST = expr
+        while True:
+            if isinstance(cur, ast.Name):
+                return self.scope_vars.get(cur.id, {}).get("type") == "cryptography_builder"
+            if isinstance(cur, ast.Call):
+                resolved = self._resolve_target(cur.func)
+                leaf = resolved.split(".")[-1]
+                if leaf in CRYPTOGRAPHY_CERT_BUILDERS and (
+                    "cryptography" in resolved
+                    or self._is_cryptography_imported("serialization")
+                    or self._is_cryptography_imported("x509")
+                ):
+                    return True
+                if isinstance(cur.func, ast.Attribute):
+                    cur = cur.func.value
+                    continue
+                return False
+            if isinstance(cur, ast.Attribute):
+                cur = cur.value
+                continue
+            return False
+
+    def _emit_ed_sign_verify(
+        self, node: ast.Call, op: Operation, ed_info: dict[str, Any]
+    ) -> None:
+        curves: frozenset[str] = ed_info["curves"]
+        imported = bool(ed_info.get("imported", False))
+        action_text = "signing" if op == Operation.SIGN else "verification"
+        if curves == frozenset({"Ed25519"}):
+            algorithm = "Ed25519"
+            confidence = Confidence.CONFIRMED if imported else Confidence.POTENTIAL
+            explanation = f"Ed25519 digital signature {action_text} is quantum-vulnerable."
+            parameters: dict[str, Any] = {"curve": "Ed25519"}
+        elif curves == frozenset({"Ed448"}):
+            algorithm = "Ed448"
+            confidence = Confidence.CONFIRMED if imported else Confidence.POTENTIAL
+            explanation = f"Ed448 digital signature {action_text} is quantum-vulnerable."
+            parameters = {"curve": "Ed448"}
+        else:
+            algorithm = "Ed25519 or Ed448"
+            confidence = Confidence.POTENTIAL
+            explanation = (
+                f"Ed25519 or Ed448 digital signature {action_text} is quantum-vulnerable "
+                "(curve cannot be determined statically)."
+            )
+            parameters = {}
+
+        self._emit_finding(
+            node=node,
+            algorithm=algorithm,
+            api_or_library="cryptography",
+            operation=op,
+            risk_class=RiskClass.QUANTUM_VULNERABLE,
+            explanation=explanation,
+            remediation="Migrate to FIPS 204 ML-DSA or FIPS 205 SLH-DSA.",
+            confidence=confidence,
+            parameters=parameters,
+        )
 
     def _get_name_id(self, node: ast.AST) -> str:
         if isinstance(node, ast.Name):
