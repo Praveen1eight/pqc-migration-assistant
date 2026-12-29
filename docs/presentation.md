@@ -197,7 +197,7 @@
   - The transition to Post-Quantum Cryptography is a critical software engineering challenge requiring accurate visibility.
   - PQC Migration Assistant delivers an automated, evidence-based, deterministic solution for discovering quantum vulnerabilities.
   - Eliminates guesswork by generating a verifiable Cryptographic Bill of Materials (CBOM).
-- **Project Repository**: `https://github.com/Prave/pqc-migration-assistant`
+- **Project Repository**: `https://github.com/Praveen1eight/pqc-migration-assistant`
 - **Thank You!**  
   *Questions, feedback, and discussion are welcome.*
 

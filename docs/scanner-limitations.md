@@ -3,11 +3,13 @@
 ## Overview
 The Python language adapter (`backend/app/scanner/adapters/python_adapter.py`) uses Python's standard library `ast` module for purely static analysis. Scanned code is never imported, loaded, or executed on the host system.
 
-## Golden File Coverage (Scanner v0.3.1)
+## Golden File Coverage (Scanner v0.3.2)
 In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`):
 - **Detected**: 45 / 45 expected findings across all 7 test files (`cryptography_asymmetric.py`, `cryptography_symmetric_and_hashes.py`, `hashlib_refs_and_hmac.py`, `hashlib_usage.py`, `pycryptodome_usage.py`, `ssl_and_jwt.py`, `s3_regression_cases.py`).
-- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps, `hashlib._Hash` type annotations, list/tuple/set membership comparisons, string comparisons, local `sha1` symbols, `TLSVersion.TLSv1_2`/`TLSv1_3`, `SSLContext.load_cert_chain`/`load_verify_locations`, shadowed local loader functions, and generic `candidate.verify` wrappers).
+- **Traps**: 0 false positives detected in `traps_no_findings.py` (comment references, docstring references, string literals, variable naming traps, `hashlib._Hash` type annotations, list/tuple/set membership comparisons, string comparisons, local `sha1` symbols, `TLSVersion.TLSv1_2`/`TLSv1_3`, `SSLContext.load_cert_chain`/`load_verify_locations`, shadowed local loader functions, and generic `candidate.verify` wrappers). Unit tests in `tests/test_python_adapter.py` additionally verify narrow `Ed25519`/`Ed448` detection and CRL/mixed-union traps.
 - **Missed from golden file**: 0 items.
+
+> **Note on Corpus Tuning & Validation**: Scanner changes in `0.3.0`–`0.3.2` were tuned on the same 13-repository open-source Python corpus, guided in part by unverified AI triage notes. Human labeling of production findings and version diffs is still pending, so precision and recall on real-world repositories remain unmeasured.
 
 ## Known Technical Limitations
 
@@ -50,7 +52,8 @@ In the synthetic test suite (`sample_repos/python_crypto/expected_findings.json`
 - **HMAC-SHA1 Risk Nuance**: The risk catalog classifies `SHA-1` as `classical_weak` because of collision attacks against SHA-1 in digital signatures and certificates. However, SHA-1 inside HMAC relies on pseudorandom function properties rather than collision resistance and is not broken by known collision attacks; HMAC findings therefore carry an explanatory note directing developers to check current NIST guidance.
 
 ### 11. Dual-Curve OKP Wrappers & Shared Curve Dispatch
-- **Limitation**: Helper wrappers that support multiple CFRG curves in the same module or class (for example selecting between `Ed25519` and `Ed448` or between `X25519` and `X448` from a runtime variable) are analyzed without inter-procedural data-flow tracking. Static calls such as generic `verify` on a loaded key parameter remain unresolved, or curve ambiguity falls back to the imported primitive name.
+- **Limitation**: Helper wrappers that support multiple Edwards curves in the same module or class (for example `Ed25519PrivateKey | Ed448PrivateKey` or `AllowedOKPKeys` in `PyJWT`) cannot have their specific curve (`Ed25519` vs `Ed448`) resolved without runtime or inter-procedural data-flow tracking.
+- **Handling (v0.3.2+)**: When `.sign(...)` or `.verify(...)` has explicit Ed25519/Ed448 type evidence (strict parameter/variable annotations, pure Ed `TypeAlias`/`Union`, positive `isinstance` narrowing, or `cryptography` certificate/SSH builders signing with a tracked Ed key) and the curve is ambiguous across `Ed25519` and `Ed448`, the scanner reports `"Ed25519 or Ed448"` with `Confidence.POTENTIAL`. Unannotated generic wrapper calls (such as `candidate.verify(sig, data)`) and non-Ed builders are not flagged. X25519/X448 dual-curve dispatch and cross-file parameter types remain uninferred.
 
 ## Known False Negatives
 

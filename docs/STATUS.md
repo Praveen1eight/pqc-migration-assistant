@@ -45,6 +45,7 @@ Measured so far: 13 real open-source repos scanned (`scanner-v0.2.0`: 374 findin
 - v0.3.1 corpus rerun & aggregate counts: Reran 13-repo corpus with `scanner-v0.3.1` (`259b8c4`) into `results/v0.3.1/` (513 findings vs 514 in `v0.3.0`; 10 added, 11 removed, 1 `path_kind` prod->test), wrote `results/v0.3.1/diff_v0.3.0_to_v0.3.1.csv` with empty `label` column, and saved counts/prevalence tables in `docs/validation/` (S2 and S6 remain open pending human labels).
 - Scanner `0.3.2`: Added narrow Ed25519/Ed448 rule (type annotations/TypeAlias, `isinstance` guards, cert/SSH builder signing with tracked Ed keys; `"Ed25519 or Ed448"` potential when ambiguous) preserving `candidate.verify`/CRL traps; bumped version to `0.3.2` (tagged `scanner-v0.3.2` at `745fb97`).
 - v0.3.2 corpus rerun & aggregate counts: Reran 13-repo corpus with `scanner-v0.3.2` (`745fb97`) into `results/v0.3.2/` (517 findings: 13 added, 10 removed vs `v0.3.0`; 4 added, 0 removed vs `v0.3.1`), wrote `diff_v0.3.0_to_v0.3.2.csv` and `diff_v0.3.1_to_v0.3.2.csv` with empty `label` column, and updated `docs/validation/` counts (S2 and S6 remain open).
+- S22 (docs & public readiness, partial): Updated `README.md`, `docs/architecture.md`, and `docs/scanner-limitations.md` for `scanner-v0.3.2` with counts from `docs/validation/` and honest caveats; audited tracked files/`docs/validation/` for secrets and local paths; `LICENSE` pending user choice.
 
 ## 5. Remaining steps (17 remaining; the minimum finish line is marked **MIN**)
 
@@ -68,7 +69,7 @@ Migration workflow (Phase 5)
 
 Reports and release (Phase 6)
 - S21 End-to-end test [9.3]
-- S22 **MIN** Docs, README with measured results, license, public-readiness checks [9.5, 9.6]
+- S22 **MIN** Docs, README with measured results, license (asked user which license), public-readiness checks [9.5, 9.6]
 
 AI layer (Phase 4, optional)
 - S23 Ollama client [7.1]
